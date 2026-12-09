@@ -13,9 +13,9 @@ export const dynamic = "force-dynamic";
 
 const MILESTONES = [
   { id: "1.0", title: "Base, PWA, Auth y PostGIS", status: "Completado" },
-  { id: "1.1", title: "Relevamiento y carga TUS reanudable", status: "Activo" },
-  { id: "1.2", title: "Cola PostgreSQL y worker Docker", status: "Próximo" },
-  { id: "1.3", title: "Fotogramas, capítulos GoPro y GPS", status: "Pendiente" },
+  { id: "1.1", title: "Relevamiento y carga TUS reanudable", status: "Completado" },
+  { id: "1.2", title: "Cola PostgreSQL y worker Docker", status: "Activo" },
+  { id: "1.3", title: "Fotogramas, capítulos GoPro y GPS", status: "Próximo" },
   { id: "1.4", title: "Detección inicial (Mock + RF-DETR)", status: "Pendiente" },
   { id: "1.5", title: "Galería, mapa MapLibre y validación", status: "Pendiente" },
 ];

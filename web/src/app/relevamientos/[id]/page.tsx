@@ -2,9 +2,13 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
   SurveyUploadWorkspace,
-  type ExistingRunRow,
   type ExistingVideoRow,
 } from "@/components/SurveyUploadWorkspace";
+import type {
+  ExistingRunRow,
+  ProcessingEventRow,
+  ProcessingJobRow,
+} from "@/components/ProcessingRunsPanel";
 import { formatChainageLabel } from "@/lib/domain";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -45,16 +49,39 @@ export default async function SurveyDetailPage({
   const { data: videos } = await supabase
     .from("survey_videos")
     .select(
-      "id, chapter_index, recording_group_id, original_filename, file_size_bytes, duration_seconds, width, height, storage_path, upload_status",
+      "id, chapter_index, recording_group_id, original_filename, file_size_bytes, sha256, duration_seconds, width, height, storage_path, upload_status",
     )
     .eq("survey_id", survey.id)
     .order("chapter_index", { ascending: true });
 
   const { data: runs } = await supabase
     .from("processing_runs")
-    .select("id, video_id, model_name, model_version, status, created_at")
+    .select(
+      "id, video_id, pipeline_version, model_name, model_version, is_simulated, license_status, status, started_at, completed_at, created_at",
+    )
     .eq("survey_id", survey.id)
     .order("created_at", { ascending: false });
+
+  const runIds = (runs ?? []).map((r) => r.id);
+  const { data: jobs } =
+    runIds.length > 0
+      ? await supabase
+          .from("processing_jobs")
+          .select(
+            "id, run_id, video_id, job_type, segment_index, segment_start_seconds, segment_end_seconds, status, attempts, max_attempts, progress_pct, error_message, locked_by",
+          )
+          .in("run_id", runIds)
+          .order("segment_index", { ascending: true })
+      : { data: [] };
+
+  const { data: events } =
+    runIds.length > 0
+      ? await supabase
+          .from("processing_events")
+          .select("id, run_id, from_status, to_status, message, created_at")
+          .in("run_id", runIds)
+          .order("created_at", { ascending: true })
+      : { data: [] };
 
   const route = Array.isArray(survey.routes) ? survey.routes[0] : survey.routes;
 
@@ -116,6 +143,8 @@ export default async function SurveyDetailPage({
           surveyId={survey.id}
           initialVideos={(videos ?? []) as ExistingVideoRow[]}
           initialRuns={(runs ?? []) as ExistingRunRow[]}
+          initialJobs={(jobs ?? []) as ProcessingJobRow[]}
+          initialEvents={(events ?? []) as ProcessingEventRow[]}
         />
       </main>
     </div>

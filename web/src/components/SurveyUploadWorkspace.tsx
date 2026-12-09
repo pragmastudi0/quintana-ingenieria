@@ -1,11 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  PILOT_WARNING_BANNER,
-  PROCESSING_STATUS_LABELS,
-} from "@/lib/domain";
+  ProcessingRunsPanel,
+  isAnyRunActive,
+  type ExistingRunRow,
+  type ProcessingEventRow,
+  type ProcessingJobRow,
+} from "@/components/ProcessingRunsPanel";
+import { PILOT_WARNING_BANNER } from "@/lib/domain";
 import { createClient } from "@/lib/supabase/client";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import {
@@ -27,20 +31,12 @@ export interface ExistingVideoRow {
   recording_group_id: string | null;
   original_filename: string;
   file_size_bytes: number;
+  sha256?: string | null;
   duration_seconds: number | null;
   width: number | null;
   height: number | null;
   storage_path: string;
   upload_status: string;
-}
-
-export interface ExistingRunRow {
-  id: string;
-  video_id: string;
-  model_name: string;
-  model_version: string;
-  status: string;
-  created_at: string;
 }
 
 interface UploadItemState {
@@ -49,6 +45,7 @@ interface UploadItemState {
   recordingGroupId: string | null;
   filename: string;
   fileSizeBytes: number;
+  sha256: string | null;
   durationSeconds: number | null;
   width: number | null;
   height: number | null;
@@ -63,6 +60,8 @@ interface SurveyUploadWorkspaceProps {
   surveyId: string;
   initialVideos: ExistingVideoRow[];
   initialRuns: ExistingRunRow[];
+  initialJobs?: ProcessingJobRow[];
+  initialEvents?: ProcessingEventRow[];
 }
 
 function generateUuid(): string {
@@ -85,6 +84,8 @@ export function SurveyUploadWorkspace({
   surveyId,
   initialVideos,
   initialRuns,
+  initialJobs = [],
+  initialEvents = [],
 }: SurveyUploadWorkspaceProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -98,6 +99,7 @@ export function SurveyUploadWorkspace({
       recordingGroupId: v.recording_group_id,
       filename: v.original_filename,
       fileSizeBytes: v.file_size_bytes,
+      sha256: v.sha256 ?? null,
       durationSeconds: v.duration_seconds,
       width: v.width,
       height: v.height,
@@ -113,12 +115,84 @@ export function SurveyUploadWorkspace({
     })),
   );
   const [runs, setRuns] = useState<ExistingRunRow[]>(initialRuns);
+  const [jobs, setJobs] = useState<ProcessingJobRow[]>(initialJobs);
+  const [events, setEvents] = useState<ProcessingEventRow[]>(initialEvents);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [isPreparingFiles, setIsPreparingFiles] = useState(false);
   const [isStartingProcessing, setIsStartingProcessing] = useState(false);
+  const [busyRunId, setBusyRunId] = useState<string | null>(null);
 
   const hasUploadedVideo = videos.some((v) => v.status === "uploaded");
   const hasActiveUpload = videos.some((v) => v.status === "uploading");
+
+  const refreshProcessingState = useCallback(async () => {
+    const supabase = createClient();
+
+    const [{ data: freshVideos }, { data: freshRuns }] = await Promise.all([
+      supabase
+        .from("survey_videos")
+        .select("id, sha256")
+        .eq("survey_id", surveyId),
+      supabase
+        .from("processing_runs")
+        .select(
+          "id, video_id, pipeline_version, model_name, model_version, is_simulated, license_status, status, started_at, completed_at, created_at",
+        )
+        .eq("survey_id", surveyId)
+        .order("created_at", { ascending: false }),
+    ]);
+
+    if (Array.isArray(freshVideos)) {
+      const shaMap = new Map(
+        freshVideos.map((v: { id: string; sha256: string | null }) => [
+          v.id,
+          v.sha256,
+        ]),
+      );
+      setVideos((prev) =>
+        prev.map((item) =>
+          shaMap.has(item.id)
+            ? { ...item, sha256: shaMap.get(item.id) ?? item.sha256 }
+            : item,
+        ),
+      );
+    }
+
+    if (Array.isArray(freshRuns)) {
+      setRuns(freshRuns as ExistingRunRow[]);
+      const runIds = freshRuns.map((r: { id: string }) => r.id);
+      if (runIds.length > 0) {
+        const [{ data: freshJobs }, { data: freshEvents }] = await Promise.all([
+          supabase
+            .from("processing_jobs")
+            .select(
+              "id, run_id, video_id, job_type, segment_index, segment_start_seconds, segment_end_seconds, status, attempts, max_attempts, progress_pct, error_message, locked_by",
+            )
+            .in("run_id", runIds)
+            .order("segment_index", { ascending: true }),
+          supabase
+            .from("processing_events")
+            .select("id, run_id, from_status, to_status, message, created_at")
+            .in("run_id", runIds)
+            .order("created_at", { ascending: true }),
+        ]);
+        if (Array.isArray(freshJobs)) {
+          setJobs(freshJobs as ProcessingJobRow[]);
+        }
+        if (Array.isArray(freshEvents)) {
+          setEvents(freshEvents as ProcessingEventRow[]);
+        }
+      }
+    }
+  }, [surveyId]);
+
+  useEffect(() => {
+    if (!isAnyRunActive(runs)) return;
+    const timer = setInterval(() => {
+      void refreshProcessingState();
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [runs, refreshProcessingState]);
 
   function updateVideoState(
     videoId: string,
@@ -289,6 +363,7 @@ export function SurveyUploadWorkspace({
           recordingGroupId: entry.recordingGroupId,
           filename: entry.file.name,
           fileSizeBytes: entry.file.size,
+          sha256: null,
           durationSeconds: meta.durationSeconds,
           width: meta.width,
           height: meta.height,
@@ -358,11 +433,74 @@ export function SurveyUploadWorkspace({
       if (Array.isArray(data)) {
         setRuns(data as ExistingRunRow[]);
       }
+      await refreshProcessingState();
       router.refresh();
     } catch {
       setGlobalError("Error inesperado al encolar el procesamiento.");
     } finally {
       setIsStartingProcessing(false);
+    }
+  }
+
+  async function handleCancelRun(runId: string) {
+    setGlobalError(null);
+    setBusyRunId(runId);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.rpc("cancel_processing_run", {
+        p_run_id: runId,
+        p_reason: "Cancelado por el usuario",
+      });
+      if (error) {
+        setGlobalError(error.message);
+        return;
+      }
+      await refreshProcessingState();
+    } finally {
+      setBusyRunId(null);
+    }
+  }
+
+  async function handleRetryRun(runId: string) {
+    setGlobalError(null);
+    setBusyRunId(runId);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.rpc("retry_processing_run", {
+        p_run_id: runId,
+      });
+      if (error) {
+        setGlobalError(error.message);
+        return;
+      }
+      await refreshProcessingState();
+    } finally {
+      setBusyRunId(null);
+    }
+  }
+
+  async function handleReprocessVideo(
+    videoId: string,
+    modelName: string,
+    modelVersion: string,
+  ) {
+    setGlobalError(null);
+    setBusyRunId(videoId);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.rpc("reprocess_survey_video", {
+        p_video_id: videoId,
+        p_model_name: modelName,
+        p_model_version: modelVersion,
+        p_pipeline_version: "1.0",
+      });
+      if (error) {
+        setGlobalError(error.message);
+        return;
+      }
+      await refreshProcessingState();
+    } finally {
+      setBusyRunId(null);
     }
   }
 
@@ -544,33 +682,21 @@ export function SurveyUploadWorkspace({
         </button>
       </div>
 
-      {runs.length > 0 && (
-        <div className="rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-[#0F3D4C]">
-            Corridas registradas
-          </h3>
-          <div className="mt-3 space-y-2">
-            {runs.map((run) => (
-              <div
-                key={run.id}
-                className="flex items-center justify-between rounded-xl border border-[#E6E2D9] bg-[#FAF9F6] px-4 py-3 text-sm"
-              >
-                <div>
-                  <span className="font-medium text-[#162328]">
-                    Corrida {run.id.slice(0, 8)}
-                  </span>
-                  <span className="ml-2 text-xs text-[#526066]">
-                    Modelo: {run.model_name} v{run.model_version}
-                  </span>
-                </div>
-                <span className="rounded-full bg-[#0F3D4C] px-3 py-0.5 text-xs font-medium text-white">
-                  {PROCESSING_STATUS_LABELS[run.status] ?? run.status}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      <ProcessingRunsPanel
+        runs={runs}
+        jobs={jobs}
+        events={events}
+        videos={videos.map((v) => ({
+          id: v.id,
+          chapterIndex: v.chapterIndex,
+          filename: v.filename,
+          sha256: v.sha256,
+        }))}
+        busyRunId={busyRunId}
+        onCancelRun={handleCancelRun}
+        onRetryRun={handleRetryRun}
+        onReprocessVideo={handleReprocessVideo}
+      />
     </div>
   );
 }
