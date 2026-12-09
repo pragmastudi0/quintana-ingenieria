@@ -142,6 +142,15 @@ export async function POST(
       { status: 400 },
     );
   }
+  if (bundle.contains_internal_review) {
+    return NextResponse.json(
+      {
+        error:
+          "No se puede emitir como versión final un informe con resultados de un modelo en revisión de licencia (internal_review).",
+      },
+      { status: 400 },
+    );
+  }
 
   bundle.embedded_frame_jpegs = await loadEmbeddedFrames(
     supabase,

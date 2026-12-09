@@ -25,6 +25,14 @@
 - **E2E completo Etapa 2 ([scripts/e2e-etapa2.py](../scripts/e2e-etapa2.py)):** PASS (`3` mojones calibrados en confianza `B`, `3` relevamientos vinculados a garantía, `11` segmentos de pintura en `100 m`, `4` ítems COCO sin fuga entre tramos, evaluación ONNX guardada en `model_evaluations`, borrador PDF `8.845 B` con marca de agua verificada, bloqueo de emisión de simulado y `verify_evidence_hash` como `anon`).
 - **Guía de pruebas locales actualizada:** [docs/PRUEBA_MANANA.md](PRUEBA_MANANA.md) (incluye Etapa 1 y Etapa 2 con exportación OSM y mojones CSV).
 
+## Estado de Detección Real – Primera Versión
+
+| Parte | Descripción | Estado | Notas |
+| --- | --- | --- | --- |
+| **C + A.5** | Privacidad estricta de `/verificar` (`verify_evidence_hash`) y bloqueo de emisión `internal_review` | Completado | 188 pgTAP (`11_verify_privacy_and_internal_review.test.sql`), 42 pytest, 33 Vitest (`HashVerifier.test.tsx`, `report-pdf.test.ts`), RPC `set_run_license_status` |
+| **B** | Segmentación de pintura por método clásico (`ClassicPaintSegmenter` HSV/Lab adaptativo) | En progreso | Por implementar como defecto + tests sintéticos + 10 fotogramas reales |
+| **A (prep)** | Preparación RDD2022 (`prepare-rdd2022.py`), notebook RF-DETR Colab, soporte ONNX RF-DETR y `ENTRENAMIENTO.md` | Pendiente | Se prepara después de B; luego se espera el `.onnx` entrenado para A.4 |
+
 ## Decisiones tomadas
 
 1. **Monorepo `/web`, `/worker`, `/supabase`, `/docs`:** separación limpia entre frontend Vercel, worker Docker y migraciones versionadas.

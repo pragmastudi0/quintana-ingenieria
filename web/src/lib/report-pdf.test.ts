@@ -166,4 +166,16 @@ describe("buildDefensibleReportPdf", () => {
       "km 10 -> 12 · >= 2 mojones <-> pintura",
     );
   });
+
+  it("muestra método clásico y marca internal_review en PDF borrador", async () => {
+    const b = baseBundle(false);
+    b.contains_internal_review = true;
+    b.paint_segments[0].model_name = "classic_color_threshold";
+
+    const { pdfBytes } = await buildDefensibleReportPdf(b);
+    const text = extractPdfContentText(pdfBytes);
+
+    expect(text).toContain("Método clásico (umbral de color) - estimación visual");
+    expect(text).toContain("INTERNAL_REVIEW");
+  });
 });

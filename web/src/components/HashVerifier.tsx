@@ -7,17 +7,15 @@ interface VerificationResult {
   found: boolean;
   sha256: string;
   entity_type?: string | null;
-  label?: string | null;
   recorded_at?: string | null;
   version_number?: number | null;
-  contains_simulated?: boolean | null;
   error?: string | null;
 }
 
 const ENTITY_LABELS: Record<string, string> = {
   informe_emitido: "Informe técnico emitido (PDF inmutable)",
   video_original: "Video original inmutable",
-  fotograma_evidencia: "Fotograma de evidencia georreferenciado",
+  fotograma_evidencia: "Fotograma de evidencia inmutable",
 };
 
 export function HashVerifier() {
@@ -37,7 +35,16 @@ export function HashVerifier() {
         p_sha256: sha256Hex.trim().toLowerCase(),
       });
       if (error) throw new Error(error.message);
-      setResult(data as VerificationResult);
+      const raw = (data ?? {}) as Record<string, unknown>;
+      setResult({
+        found: Boolean(raw.found),
+        sha256: typeof raw.sha256 === "string" ? raw.sha256 : sha256Hex.trim().toLowerCase(),
+        entity_type: typeof raw.entity_type === "string" ? raw.entity_type : null,
+        recorded_at: typeof raw.recorded_at === "string" ? raw.recorded_at : null,
+        version_number:
+          typeof raw.version_number === "number" ? raw.version_number : null,
+        error: typeof raw.error === "string" ? raw.error : null,
+      });
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "No se pudo verificar el hash",
@@ -80,7 +87,9 @@ export function HashVerifier() {
         </h2>
         <p className="mt-1 text-xs text-[#526066]">
           El cálculo del hash SHA-256 se realiza localmente en tu navegador sin
-          subir el archivo al servidor.
+          subir el archivo al servidor. La respuesta pública informa únicamente si
+          coincide, la fecha registrada y la versión emitida (nunca ubicaciones,
+          organización ni contenido).
         </p>
       </div>
 
@@ -151,20 +160,18 @@ export function HashVerifier() {
           <p className="font-mono break-all">SHA-256: {result.sha256}</p>
           {result.found ? (
             <>
-              <p>
-                <strong>Tipo:</strong>{" "}
-                {ENTITY_LABELS[result.entity_type ?? ""] ?? result.entity_type}
-              </p>
-              {result.label && (
+              {result.entity_type && (
                 <p>
-                  <strong>Referencia:</strong> {result.label}
+                  <strong>Tipo:</strong>{" "}
+                  {ENTITY_LABELS[result.entity_type] ?? result.entity_type}
                 </p>
               )}
-              {result.version_number && (
-                <p>
-                  <strong>Versión emitida:</strong> v{result.version_number}
-                </p>
-              )}
+              {result.version_number !== null &&
+                result.version_number !== undefined && (
+                  <p>
+                    <strong>Versión emitida:</strong> v{result.version_number}
+                  </p>
+                )}
               {result.recorded_at && (
                 <p>
                   <strong>Fecha registrada:</strong> {result.recorded_at}

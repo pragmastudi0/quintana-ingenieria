@@ -23,6 +23,7 @@ export function ReportDetailClient({
   const isEmitted = bundle.report.status === "emitido";
   const hasSimulated =
     bundle.contains_simulated || bundle.report.contains_simulated;
+  const hasInternalReview = Boolean(bundle.contains_internal_review);
 
   const [title, setTitle] = useState(bundle.report.title);
   const [clientName, setClientName] = useState(bundle.report.client_name);
@@ -120,6 +121,15 @@ export function ReportDetailClient({
         </div>
       )}
 
+      {!hasSimulated && hasInternalReview && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+          <strong>Licencia en revisión (`internal_review`):</strong> el rango
+          incluye detecciones generadas por un modelo marcado para evaluación
+          interna (por ejemplo RDD2022 CC BY-SA 4.0). No puede emitirse como
+          versión final hasta que un administrador apruebe el estado de licencia.
+        </div>
+      )}
+
       {isEmitted && (
         <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-xs text-emerald-950 space-y-1">
           <p className="font-semibold">
@@ -165,12 +175,14 @@ export function ReportDetailClient({
             {!isClientReader && !isEmitted && (
               <button
                 type="button"
-                disabled={busy || hasSimulated}
+                disabled={busy || hasSimulated || hasInternalReview}
                 onClick={handleEmitFinal}
                 title={
                   hasSimulated
                     ? "No se puede emitir con datos simulados"
-                    : "Congela la versión final con SHA-256"
+                    : hasInternalReview
+                      ? "No se puede emitir con modelos en estado internal_review"
+                      : "Congela la versión final con SHA-256"
                 }
                 className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-xs font-medium text-white hover:bg-[#0B2E39] disabled:opacity-40"
               >

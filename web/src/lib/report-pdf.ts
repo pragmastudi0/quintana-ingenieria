@@ -1,3 +1,4 @@
+import { formatPaintMethodLabel } from "@/lib/domain";
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -36,6 +37,7 @@ export interface ReportBundleObservation {
   model_name: string;
   model_version: string;
   is_simulated: boolean;
+  license_status?: string;
   validated_at: string;
   validator_name: string;
   frame_storage_path: string;
@@ -86,6 +88,7 @@ export interface ReportEvidenceBundle {
     model_name: string | null;
     model_version: string | null;
     is_simulated: boolean;
+    license_status?: string;
   }>;
   validated_observations: ReportBundleObservation[];
   original_videos: Array<{
@@ -122,6 +125,7 @@ export interface ReportEvidenceBundle {
     model_version: string;
   }>;
   contains_simulated: boolean;
+  contains_internal_review?: boolean;
   embedded_frame_jpegs?: Record<string, Uint8Array>;
 }
 
@@ -263,9 +267,22 @@ export async function buildDefensibleReportPdf(
   if (bundle.paint_segments.length === 0) {
     drawLines("Sin metricas agregadas de pintura en los relevamientos del rango.");
   } else {
+    const paintMethods = Array.from(
+      new Set(
+        bundle.paint_segments.map((seg) =>
+          formatPaintMethodLabel(seg.model_name, seg.is_simulated),
+        ),
+      ),
+    );
+    drawLines(`Metodo de segmentacion: ${paintMethods.join(" | ")}`, {
+      indent: 6,
+      size: 9,
+      bold: true,
+    });
     for (const seg of bundle.paint_segments.slice(0, 40)) {
+      const methodTxt = formatPaintMethodLabel(seg.model_name, seg.is_simulated);
       drawLines(
-        `- ${seg.survey_date} | km ${Number(seg.segment_km_start).toFixed(3)}-${Number(seg.segment_km_end).toFixed(3)} | ${seg.marking_type}: ${Number(seg.avg_visible_continuity_pct).toFixed(1)}% (${seg.frames_count} fotogramas)${seg.is_simulated ? " [SIMULADO]" : ""}`,
+        `- ${seg.survey_date} | km ${Number(seg.segment_km_start).toFixed(3)}-${Number(seg.segment_km_end).toFixed(3)} | ${seg.marking_type}: ${Number(seg.avg_visible_continuity_pct).toFixed(1)}% (${seg.frames_count} fotogramas | ${methodTxt})`,
         { indent: 6, size: 9 },
       );
     }
@@ -338,13 +355,18 @@ export async function buildDefensibleReportPdf(
     );
   }
 
-  // 7. Marca de agua diagonal en TODAS las páginas cuando contiene datos simulados
-  if (bundle.contains_simulated || bundle.report.contains_simulated) {
+  // 7. Marca de agua diagonal en TODAS las páginas cuando contiene datos simulados o licencia en revisión
+  const hasSim = Boolean(bundle.contains_simulated || bundle.report.contains_simulated);
+  const hasInternalReview = Boolean(bundle.contains_internal_review);
+  if (hasSim || hasInternalReview) {
+    const wmText = hasSim
+      ? REPORT_WATERMARK_TEXT
+      : "MODELO EN REVISION DE LICENCIA (INTERNAL_REVIEW) - BORRADOR NO EMITIBLE";
     for (const p of doc.getPages()) {
-      p.drawText(REPORT_WATERMARK_TEXT, {
-        x: 68,
+      p.drawText(wmText, {
+        x: hasSim ? 68 : 42,
         y: 260,
-        size: 16,
+        size: hasSim ? 16 : 13,
         font: fontBold,
         color: rgb(0.75, 0.15, 0.15),
         opacity: 0.25,

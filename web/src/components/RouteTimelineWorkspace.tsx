@@ -7,6 +7,7 @@ import {
   PILOT_WARNING_BANNER,
   PRODUCT_LIMITATIONS_TEXT,
   SIMULATED_RESULT_BANNER,
+  formatPaintMethodLabel,
 } from "@/lib/domain";
 import {
   buildTimelineMatrix,
@@ -62,11 +63,23 @@ export function RouteTimelineWorkspace({
     surveys.some((s) => s.is_simulated) ||
     Object.values(matrix.cells).some((c) => c.hasSimulated);
 
+  const paintMethodLabels = useMemo(() => {
+    const labels = new Set<string>();
+    for (const p of payload.paint_segments) {
+      labels.add(formatPaintMethodLabel(p.model_name, p.is_simulated));
+    }
+    return Array.from(labels);
+  }, [payload.paint_segments]);
+
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-[#DFDBD2] bg-white px-4 py-3 text-xs text-[#39464B]">
         <strong>Límites técnicos:</strong> {PRODUCT_LIMITATIONS_TEXT} El estado
-        de la pintura corresponde siempre a <strong>continuidad visible estimada</strong>.
+        de la pintura corresponde siempre a <strong>continuidad visible estimada</strong>
+        {paintMethodLabels.length > 0
+          ? ` (${paintMethodLabels.join(" · ")})`
+          : ""}
+        .
       </div>
 
       {hasAnySimulated && (

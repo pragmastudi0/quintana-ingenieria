@@ -29,6 +29,25 @@ export const STAGE_1_ALLOWED_POSITION_CONFIDENCE = ["B", "C", "none"] as const;
 export type Stage1PositionConfidence =
   (typeof STAGE_1_ALLOWED_POSITION_CONFIDENCE)[number];
 
+export const CLASSIC_PAINT_LABEL =
+  "Método clásico (umbral de color) – estimación visual";
+
+export function formatPaintMethodLabel(
+  modelName: string | null | undefined,
+  isSimulated?: boolean,
+): string {
+  if (isSimulated || modelName === "mock") {
+    return "Resultado simulado – estimación visual";
+  }
+  if (modelName === "classic_color_threshold") {
+    return CLASSIC_PAINT_LABEL;
+  }
+  if (modelName) {
+    return `${modelName} – estimación visual`;
+  }
+  return CLASSIC_PAINT_LABEL;
+}
+
 export function formatChainageLabel(
   km: number | null,
   isEstimated: boolean,
