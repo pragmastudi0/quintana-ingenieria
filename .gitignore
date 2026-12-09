@@ -5,6 +5,7 @@ node_modules/
 web/.next/
 web/out/
 web/coverage/
+*.tsbuildinfo
 
 # Environment files (never commit secrets)
 .env

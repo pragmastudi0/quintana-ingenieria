@@ -4,7 +4,7 @@
 
 | Hito | Descripción | Estado | Notas |
 | --- | --- | --- | --- |
-| **1.0** | Base (monorepo, Supabase + PostGIS + RLS, Next.js PWA + Auth, worker skeleton, CI) | En progreso | Implementando estructura inicial |
+| **1.0** | Base (monorepo, Supabase + PostGIS + RLS, Next.js PWA + Auth, worker skeleton, CI) | Completado | Pendiente de conexión de Supabase + Vercel y aprobación del usuario |
 | **1.1** | Relevamiento y carga (formulario + subida TUS reanudable + disparo) | Pendiente | — |
 | **1.2** | Cola y worker (`FOR UPDATE SKIP LOCKED`, leases, reintentos, idempotencia, SHA-256) | Pendiente | — |
 | **1.3** | Fotogramas y GPS (`ffprobe`, GPMF/GPX/NMEA, capítulos GoPro, muestreo 3 m / 1 s, calidad) | Pendiente | — |
