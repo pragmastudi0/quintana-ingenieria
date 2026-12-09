@@ -5,6 +5,7 @@ import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -21,6 +22,13 @@ RDD_TO_INDICATOR: dict[str, tuple[str, str]] = {
 }
 
 _FORBIDDEN_LICENSE_TOKENS = ("agpl", "non-commercial", "nc-", "by-nc")
+_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape((1, 1, 3))
+_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape((1, 1, 3))
+
+
+def _sigmoid(x: np.ndarray) -> np.ndarray:
+    clipped = np.clip(x, -60.0, 60.0)
+    return 1.0 / (1.0 + np.exp(-clipped))
 
 
 @dataclass(frozen=True)
@@ -187,6 +195,9 @@ class OnnxDetector(Detector):
 
         self._raw_classes = [str(c).strip().upper() for c in raw_classes]
         self._input_size = tuple(int(v) for v in (meta.get("input_size") or [640, 640]))[:2]
+        self._output_format = str(meta.get("output_format") or "auto").strip().lower()
+        self._normalization = str(meta.get("normalization") or "auto").strip().lower()
+        self._class_index_offset = int(meta.get("class_index_offset", 0))
         threshold = float(meta.get("confidence_threshold", 0.35))
         lic_status = str(meta.get("license_status") or "internal_review")
         if lic_status not in ("internal_review", "verified"):
@@ -206,6 +217,19 @@ class OnnxDetector(Detector):
             providers=["CPUExecutionProvider"],
         )
         self._input_name = self._session.get_inputs()[0].name
+        self._output_names = [o.name for o in self._session.get_outputs()]
+
+        if self._output_format == "auto":
+            lowered = [n.lower() for n in self._output_names]
+            if len(self._output_names) >= 2 and ("dets" in lowered or "labels" in lowered):
+                self._output_format = "rfdetr"
+            else:
+                self._output_format = "xyxy_score_cls"
+
+        if self._normalization == "auto":
+            self._normalization = (
+                "imagenet" if self._output_format == "rfdetr" else "unit"
+            )
 
     @property
     def metadata(self) -> DetectorMetadata:
@@ -220,13 +244,96 @@ class OnnxDetector(Detector):
         in_h, in_w = self._input_size
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         resized = cv2.resize(rgb, (in_w, in_h), interpolation=cv2.INTER_LINEAR)
-        tensor = (resized.astype(np.float32) / 255.0).transpose(2, 0, 1)[None, ...]
+        norm = resized.astype(np.float32) / 255.0
+        if self._normalization == "imagenet":
+            norm = (norm - _IMAGENET_MEAN) / _IMAGENET_STD
+        tensor = norm.transpose(2, 0, 1)[None, ...]
 
         outputs = self._session.run(None, {self._input_name: tensor})
         if not outputs:
             return []
 
-        raw = np.asarray(outputs[0], dtype=np.float32)
+        if self._output_format == "rfdetr" or (
+            len(outputs) >= 2
+            and np.asarray(outputs[0]).ndim == 3
+            and np.asarray(outputs[0]).shape[-1] == 4
+        ):
+            return self._decode_rfdetr(outputs, orig_w=orig_w, orig_h=orig_h)
+
+        return self._decode_xyxy_score_cls(
+            outputs[0], orig_w=orig_w, orig_h=orig_h, in_w=in_w, in_h=in_h
+        )
+
+    def _decode_rfdetr(
+        self,
+        outputs: list[Any],
+        *,
+        orig_w: int,
+        orig_h: int,
+    ) -> list[Detection]:
+        by_name = {
+            name.lower(): np.asarray(val, dtype=np.float32)
+            for name, val in zip(self._output_names, outputs, strict=False)
+        }
+        dets_arr = by_name.get("dets")
+        labels_arr = by_name.get("labels")
+        if dets_arr is None or labels_arr is None:
+            dets_arr = np.asarray(outputs[0], dtype=np.float32)
+            labels_arr = np.asarray(outputs[1], dtype=np.float32)
+
+        if dets_arr.ndim == 3 and dets_arr.shape[0] == 1:
+            dets_arr = dets_arr[0]
+        if labels_arr.ndim == 3 and labels_arr.shape[0] == 1:
+            labels_arr = labels_arr[0]
+        if dets_arr.ndim != 2 or labels_arr.ndim != 2 or dets_arr.shape[0] != labels_arr.shape[0]:
+            return []
+
+        probs = _sigmoid(labels_arr)
+        detections: list[Detection] = []
+        for idx in range(dets_arr.shape[0]):
+            cx, cy, bw, bh = (float(v) for v in dets_arr[idx, :4])
+            cls_scores = probs[idx]
+            raw_cls_idx = int(np.argmax(cls_scores))
+            score = float(cls_scores[raw_cls_idx])
+            if score < self._metadata.confidence_threshold:
+                continue
+
+            mapped_idx = raw_cls_idx - self._class_index_offset
+            if mapped_idx < 0 or mapped_idx >= len(self._raw_classes):
+                continue
+            rdd_code = self._raw_classes[mapped_idx]
+            if rdd_code not in RDD_TO_INDICATOR:
+                continue
+
+            x1 = max(0, min(orig_w - 1, int(round((cx - bw / 2.0) * orig_w))))
+            y1 = max(0, min(orig_h - 1, int(round((cy - bh / 2.0) * orig_h))))
+            x2 = max(x1 + 1, min(orig_w, int(round((cx + bw / 2.0) * orig_w))))
+            y2 = max(y1 + 1, min(orig_h, int(round((cy + bh / 2.0) * orig_h))))
+
+            class_code, indicator_group = RDD_TO_INDICATOR[rdd_code]
+            conf = round(score, 4)
+            detections.append(
+                Detection(
+                    rdd_code=rdd_code,
+                    class_code=class_code,
+                    indicator_group=indicator_group,
+                    confidence=conf,
+                    bbox_xyxy=(x1, y1, x2, y2),
+                    proposed_severity=_severity_for_confidence(conf, rdd_code),
+                )
+            )
+        return detections
+
+    def _decode_xyxy_score_cls(
+        self,
+        raw_output: Any,
+        *,
+        orig_w: int,
+        orig_h: int,
+        in_w: int,
+        in_h: int,
+    ) -> list[Detection]:
+        raw = np.asarray(raw_output, dtype=np.float32)
         if raw.ndim == 3 and raw.shape[0] == 1:
             raw = raw[0]
         if raw.ndim != 2 or raw.shape[1] < 6:

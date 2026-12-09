@@ -24,6 +24,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - worker-cache-data:/home/worker/cache
+      - ../models:/app/models:ro
 
 volumes:
   worker-cache-data:

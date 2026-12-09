@@ -89,6 +89,10 @@ Pipeline de pintura por defecto:
 
 - `ClassicPaintSegmenter` (`classic_color_threshold` v1.0.0) usa ROI trapezoidal configurable + CLAHE/Top-Hat horizontal-vertical + umbrales adaptativos HSV/Lab para blanco y amarillo + morfología + separación `borde`/`eje`/`otras`, rotulado siempre como *«Método clásico (umbral de color) – estimación visual»* (sin IA; `MockPaintSegmenter` queda solo para pruebas unitarias).
 
+Detector ONNX de pavimento (Etapa 1 / 2):
+
+- `OnnxDetector` soporta tanto el formato legacy `[1, N, 6]` como la exportación estándar de **RF-DETR** (2 salidas: `dets` `[1, Q, 4]` `cxcywh` normalizado + `labels` `[1, Q, C]` logits con `sigmoid` y normalización ImageNet). Los modelos entrenados con RDD2022 (`CC BY-SA 4.0`) se cargan con `license_status = 'internal_review'` y bloquean `emit_report` hasta aprobación administrativa.
+
 Tablas principales:
 
 - `organizations`, `organization_members` (aislamiento multi-tenant y roles; helper `public.user_org_ids()`).

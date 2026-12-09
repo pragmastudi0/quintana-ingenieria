@@ -205,3 +205,87 @@ def test_group_consecutive_detections_picks_best_frame_and_splits_by_distance() 
     assert grouped[0].grouped_frames_count == 2
     assert grouped[1].representative_frame.frame_id == f3
     assert grouped[1].grouped_frames_count == 1
+
+
+def _build_tiny_rfdetr_onnx_model(path: Path) -> None:
+    """Modelo ONNX diminuto estilo RF-DETR: dos salidas ('dets' cxcywh + 'labels' logits)."""
+    # Query 0: D00 (logit +2.2 -> sigmoid ~0.90), centro (0.25, 0.65), tamaño (0.30, 0.30)
+    # Query 1: D40 (logit +1.4 -> sigmoid ~0.80), centro (0.625, 0.65), tamaño (0.25, 0.20)
+    # Query 2: descartada (todos logits -3.0 -> sigmoid ~0.047)
+    dets_data = np.array(
+        [
+            [
+                [0.25, 0.65, 0.30, 0.30],
+                [0.625, 0.65, 0.25, 0.20],
+                [0.50, 0.50, 0.10, 0.10],
+            ]
+        ],
+        dtype=np.float32,
+    )
+    labels_data = np.array(
+        [
+            [
+                [2.2, -3.0, -3.0, -3.0],
+                [-3.0, -3.0, -3.0, 1.4],
+                [-3.0, -3.0, -3.0, -3.0],
+            ]
+        ],
+        dtype=np.float32,
+    )
+    dets_tensor = helper.make_tensor(
+        "c_dets", TensorProto.FLOAT, list(dets_data.shape), dets_data.flatten().tolist()
+    )
+    labels_tensor = helper.make_tensor(
+        "c_labels", TensorProto.FLOAT, list(labels_data.shape), labels_data.flatten().tolist()
+    )
+    n1 = helper.make_node("Constant", inputs=[], outputs=["dets"], value=dets_tensor)
+    n2 = helper.make_node("Constant", inputs=[], outputs=["labels"], value=labels_tensor)
+    graph = helper.make_graph(
+        [n1, n2],
+        "TinyRFDETR",
+        [helper.make_tensor_value_info("images", TensorProto.FLOAT, [1, 3, 64, 64])],
+        [
+            helper.make_tensor_value_info("dets", TensorProto.FLOAT, [1, 3, 4]),
+            helper.make_tensor_value_info("labels", TensorProto.FLOAT, [1, 3, 4]),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    model.ir_version = 9
+    onnx.save(model, str(path))
+
+
+def test_onnx_detector_supports_rfdetr_two_output_format(tmp_path: Path) -> None:
+    onnx_path = tmp_path / "rfdetr_rdd2022.onnx"
+    meta_path = tmp_path / "rfdetr_rdd2022.json"
+    _build_tiny_rfdetr_onnx_model(onnx_path)
+    meta_path.write_text(
+        json.dumps(
+            {
+                "model_name": "rfdetr-base-rdd2022",
+                "model_version": "0.1.0-rdd2022",
+                "license": "CC BY-SA 4.0 – RDD2022 – internal_review",
+                "license_status": "internal_review",
+                "classes": ["D00", "D10", "D20", "D40"],
+                "confidence_threshold": 0.40,
+                "input_size": [64, 64],
+                "output_format": "rfdetr",
+                "normalization": "imagenet",
+                "class_index_offset": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    detector = OnnxDetector(onnx_path, meta_path)
+    assert detector.metadata.is_simulated is False
+    assert detector.metadata.license_status == "internal_review"
+    assert detector.metadata.model_name == "rfdetr-base-rdd2022"
+
+    dets = detector.detect(_dummy_bgr(640, 480), frame_key="rf-1")
+    assert len(dets) == 2
+    assert dets[0].rdd_code == "D00"
+    assert dets[0].bbox_xyxy == (64, 240, 256, 384)
+    assert 0.89 <= dets[0].confidence <= 0.91
+    assert dets[1].rdd_code == "D40"
+    assert dets[1].bbox_xyxy == (320, 264, 480, 360)
+    assert dets[1].proposed_severity == "alta"

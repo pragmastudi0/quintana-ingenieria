@@ -31,7 +31,7 @@
 | --- | --- | --- | --- |
 | **C + A.5** | Privacidad estricta de `/verificar` (`verify_evidence_hash`) y bloqueo de emisión `internal_review` | Completado | 188 pgTAP (`11_verify_privacy_and_internal_review.test.sql`), 42 pytest, 33 Vitest (`HashVerifier.test.tsx`, `report-pdf.test.ts`), RPC `set_run_license_status` |
 | **B** | Segmentación de pintura por método clásico (`ClassicPaintSegmenter` HSV/Lab adaptativo) | Completado | Defecto en worker (`classic_color_threshold`, `is_simulated=false`, `verified`); 47 pytest (`8` en `test_paint_segmenter.py`); 10 fotogramas reales de `RP3404-1-km.mp4` en `16,33 ms/fotograma`; Docker E2E (`80` métricas reales en DB) |
-| **A (prep)** | Preparación RDD2022 (`prepare-rdd2022.py`), notebook RF-DETR Colab, soporte ONNX RF-DETR y `ENTRENAMIENTO.md` | En progreso | Por implementar y luego frenar esperando `.onnx` del usuario |
+| **A (prep)** | Preparación RDD2022 (`prepare-rdd2022.py`), notebook RF-DETR Colab, soporte ONNX RF-DETR y `ENTRENAMIENTO.md` | Completado (frenado hasta `.onnx`) | `OnnxDetector` soporta formato RF-DETR 2 salidas (`dets`+`labels`, sigmoid, ImageNet); `prepare-rdd2022.py` + test (`100%` pass); `training/rfdetr_rdd2022.ipynb`; `docs/ENTRENAMIENTO.md`. Queda pendiente A.4 al recibir el `.onnx` entrenado |
 
 ## Decisiones tomadas
 

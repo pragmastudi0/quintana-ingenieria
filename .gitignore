@@ -25,5 +25,11 @@ worker/.cache/
 supabase/.temp/
 supabase/.branches/
 
+# Modelos ONNX / pesos y datasets pesados (nunca subir a git)
+models/*.onnx
+models/*.pth
+models/*.pt
+data/rdd2022/
+
 # OS
 .DS_Store
