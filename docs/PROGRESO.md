@@ -6,8 +6,8 @@
 | --- | --- | --- | --- |
 | **1.0** | Base (monorepo, Supabase + PostGIS + RLS, Next.js PWA + Auth, worker skeleton, CI) | Completado | Validado en local; nube diferida a `docs/PENDIENTES_NUBE.md` |
 | **1.1** | Relevamiento y carga (pgTAP + Storage TUS 10 GiB + formulario + disparo) | Completado | 66 tests pgTAP + prueba TUS con corte/reanudación en Supabase local |
-| **1.2** | Cola y worker (`FOR UPDATE SKIP LOCKED`, tramos 2 min, leases, reintentos, SHA-256) | Completado | 83 tests pgTAP + 13 tests worker (a–f) + Docker + UI con polling en vivo |
-| **1.3** | Fotogramas y GPS (`ffprobe`, GPMF/GPX/NMEA, capítulos GoPro, muestreo 3 m / 1 s, calidad) | Próximo | Ver notas técnicas de iPhone HEVC y `com.apple.quicktime.creationdate` abajo |
+| **1.2** | Cola y worker (`FOR UPDATE SKIP LOCKED`, tramos 2 min, leases, reintentos, SHA-256) | Completado | 83 tests pgTAP + fixes: `paso_no_implementado` para stubs y `SIMULATE_STEP_DELAY_SECONDS=0` local-only |
+| **1.3** | Fotogramas y GPS (`ffprobe` HEVC/VFR/rotación, GPX/NMEA/GPMF, muestreo 3 m / 1 s, calidad) | Listo para probar | 94 tests pgTAP + 25 tests worker + Docker E2E; pendiente validación con video real de iPhone + GPX |
 | **1.4** | Detección inicial (`Detector` + `MockDetector` + propuesta/entrenamiento RF-DETR) | Pendiente | Requiere aprobación previa para 1.4(b) |
 | **1.5** | Resultados, mapa y validación (galería, MapLibre, bandeja, prueba 10 min e informe) | Pendiente | — |
 
@@ -23,6 +23,7 @@
 8. **Licencia y entrenamiento inicial (Hito 1.4b):** RF-DETR (Apache 2.0) entrenado en RDD2022 solo para evaluación interna (`internal_review`) sin redistribución mientras avanza la consulta legal CC BY-SA 4.0; clase `parche` fuera del primer modelo por escasez de etiquetas en RDD2022, pero habilitada para reclasificación humana y captura de dataset propio.
 9. **Control de egreso y caché local:** el worker cachea cada video por `sha256` en disco local durante la corrida para descargar una sola vez (~5–7 GB de egreso total estimado por corrida de prueba vs. 250 GB/mes de Supabase Pro).
 10. **Progresivas estimadas en Etapa 1:** `chainage_is_estimated = true` y confianza máxima `B` o `C` (nunca `A`) hasta incorporar ejes oficiales y calibración con mojones.
+11. **Estado explícito para pasos no implementados:** los pasos aún sin implementar (como `detect_defects` antes de Hito 1.4) llaman a `mark_job_not_implemented` y dejan la corrida en `paso_no_implementado` (*«Paso no implementado todavía»*), nunca en `revision_pendiente`. `SIMULATE_STEP_DELAY_SECONDS` permanece apagada por defecto (`0`) y marcada en [PENDIENTES_NUBE.md](PENDIENTES_NUBE.md) como estrictamente local.
 
 ## Organización y equipo definidos para Etapa 1
 
@@ -32,9 +33,7 @@
 ## Notas técnicas para próximos hitos y escalabilidad
 
 - **Seed solo local (`piloto@vial.local`):** `supabase/seed.sql` crea un usuario de desarrollo con contraseña conocida y **nunca** debe ejecutarse contra Supabase Cloud (`supabase db push` no corre seeds salvo que se pase `--include-seed`). Detalle completo en [PENDIENTES_NUBE.md](PENDIENTES_NUBE.md).
-- **Para Hito 1.3 (iPhone HEVC + sincronización GPX):**
-  - Los videos del iPhone vienen por defecto en contenedor `.MOV` con códec **HEVC (H.265)**; `ffprobe` debe aceptarlos sin rechazarlos.
-  - Para alinear video y GPX, leer prioritariamente el tag **`com.apple.quicktime.creationdate`** (que incluye zona horaria exacta) y usar `creation_time` solo como respaldo, sumando el ajuste manual `gps_time_offset_seconds`.
+- **Para probar Hito 1.3 con video real:** subir `.MOV` del iPhone y `.gpx` paralelo en el relevamiento para validar si la sincronización por `com.apple.quicktime.creationdate` coincide o requiere ajuste en `gps_time_offset_seconds`.
 - **Para Etapa 4 – Escalabilidad (no implementar ahora):**
   - Soportar videos de hasta **25 minutos (~9 GB)** y subir el límite global de archivo a **25 GB**.
   - Procesar los tramos de 2 minutos en **paralelo** entre múltiples workers/GPUs.

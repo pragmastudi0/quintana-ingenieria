@@ -20,6 +20,7 @@ export const PROCESSING_STATUS_LABELS: Record<string, string> = {
   finalizado: "Finalizado",
   error_recuperable: "Error recuperable",
   cancelado: "Cancelado",
+  paso_no_implementado: "Paso no implementado todavía",
 };
 
 export const STAGE_1_ALLOWED_POSITION_CONFIDENCE = ["B", "C", "none"] as const;

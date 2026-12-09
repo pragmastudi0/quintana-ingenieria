@@ -47,6 +47,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
+      - name: Ensure FFmpeg is installed
+        run: command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - name: Install dependencies
         run: uv sync --dev --frozen
       - name: Lint
@@ -69,6 +71,8 @@ jobs:
         run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,realtime
       - name: Run pgTAP tests
         run: supabase test db
+      - name: Ensure FFmpeg is installed
+        run: command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - name: Run worker queue integration tests (a-f)
         working-directory: worker
         env:

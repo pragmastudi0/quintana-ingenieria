@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PILOT_WARNING_BANNER,
+  PROCESSING_STATUS_LABELS,
   PRODUCT_LIMITATIONS_TEXT,
   SIMULATED_RESULT_BANNER,
   STAGE_1_ALLOWED_POSITION_CONFIDENCE,
@@ -26,5 +27,11 @@ describe("domain rules for Etapa 1", () => {
   it("formats estimated chainages explicitly", () => {
     expect(formatChainageLabel(146.42, true)).toBe("km 146,420 (estimada)");
     expect(formatChainageLabel(null, true)).toBe("Sin progresiva");
+  });
+
+  it("maps paso_no_implementado explicitly in Spanish", () => {
+    expect(PROCESSING_STATUS_LABELS.paso_no_implementado).toBe(
+      "Paso no implementado todavía",
+    );
   });
 });

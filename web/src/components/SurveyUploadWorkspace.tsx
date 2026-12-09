@@ -62,6 +62,9 @@ interface SurveyUploadWorkspaceProps {
   initialRuns: ExistingRunRow[];
   initialJobs?: ProcessingJobRow[];
   initialEvents?: ProcessingEventRow[];
+  initialGpsSource?: string;
+  initialExternalGpsPath?: string | null;
+  initialGpsTimeOffsetSeconds?: number;
 }
 
 function generateUuid(): string {
@@ -86,6 +89,9 @@ export function SurveyUploadWorkspace({
   initialRuns,
   initialJobs = [],
   initialEvents = [],
+  initialGpsSource = "none",
+  initialExternalGpsPath = null,
+  initialGpsTimeOffsetSeconds = 0,
 }: SurveyUploadWorkspaceProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -117,6 +123,15 @@ export function SurveyUploadWorkspace({
   const [runs, setRuns] = useState<ExistingRunRow[]>(initialRuns);
   const [jobs, setJobs] = useState<ProcessingJobRow[]>(initialJobs);
   const [events, setEvents] = useState<ProcessingEventRow[]>(initialEvents);
+  const [gpsSource, setGpsSource] = useState<string>(initialGpsSource);
+  const [externalGpsPath, setExternalGpsPath] = useState<string | null>(
+    initialExternalGpsPath,
+  );
+  const [gpsOffsetInput, setGpsOffsetInput] = useState<string>(
+    String(initialGpsTimeOffsetSeconds),
+  );
+  const [isSavingGps, setIsSavingGps] = useState(false);
+  const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [isPreparingFiles, setIsPreparingFiles] = useState(false);
   const [isStartingProcessing, setIsStartingProcessing] = useState(false);
@@ -131,30 +146,41 @@ export function SurveyUploadWorkspace({
     const [{ data: freshVideos }, { data: freshRuns }] = await Promise.all([
       supabase
         .from("survey_videos")
-        .select("id, sha256")
+        .select("id, sha256, duration_seconds, width, height")
         .eq("survey_id", surveyId),
       supabase
         .from("processing_runs")
         .select(
-          "id, video_id, pipeline_version, model_name, model_version, is_simulated, license_status, status, started_at, completed_at, created_at",
+          "id, video_id, pipeline_version, model_name, model_version, is_simulated, license_status, status, frames_extracted, frames_discarded, quality_summary, started_at, completed_at, created_at",
         )
         .eq("survey_id", surveyId)
         .order("created_at", { ascending: false }),
     ]);
 
     if (Array.isArray(freshVideos)) {
-      const shaMap = new Map(
-        freshVideos.map((v: { id: string; sha256: string | null }) => [
-          v.id,
-          v.sha256,
-        ]),
+      const videoMetaMap = new Map(
+        freshVideos.map(
+          (v: {
+            id: string;
+            sha256: string | null;
+            duration_seconds: number | null;
+            width: number | null;
+            height: number | null;
+          }) => [v.id, v],
+        ),
       );
       setVideos((prev) =>
-        prev.map((item) =>
-          shaMap.has(item.id)
-            ? { ...item, sha256: shaMap.get(item.id) ?? item.sha256 }
-            : item,
-        ),
+        prev.map((item) => {
+          const fresh = videoMetaMap.get(item.id);
+          if (!fresh) return item;
+          return {
+            ...item,
+            sha256: fresh.sha256 ?? item.sha256,
+            durationSeconds: fresh.duration_seconds ?? item.durationSeconds,
+            width: fresh.width ?? item.width,
+            height: fresh.height ?? item.height,
+          };
+        }),
       );
     }
 
@@ -412,6 +438,86 @@ export function SurveyUploadWorkspace({
     });
   }
 
+  async function handleGpsFileSelected(file: File | null) {
+    if (!file) return;
+    setGlobalError(null);
+    setGpsNotice(null);
+    setIsSavingGps(true);
+
+    try {
+      const supabase = createClient();
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const storagePath = `${orgId}/${surveyId}/${safeName}`;
+      const lowerName = file.name.toLowerCase();
+      const nextSource =
+        lowerName.endsWith(".nmea") || lowerName.endsWith(".txt")
+          ? "nmea"
+          : "gpx";
+
+      const { error: uploadError } = await supabase.storage
+        .from("survey-gps")
+        .upload(storagePath, file, { upsert: true });
+      if (uploadError) {
+        setGlobalError(`No se pudo subir el archivo GPS: ${uploadError.message}`);
+        return;
+      }
+
+      const { error: updateError } = await supabase
+        .from("surveys")
+        .update({
+          external_gps_path: storagePath,
+          gps_source: nextSource,
+        })
+        .eq("id", surveyId);
+
+      if (updateError) {
+        setGlobalError(`GPS subido, pero falló el vínculo: ${updateError.message}`);
+        return;
+      }
+
+      setExternalGpsPath(storagePath);
+      setGpsSource(nextSource);
+      setGpsNotice(`Archivo ${file.name} vinculado (${nextSource.toUpperCase()}).`);
+      router.refresh();
+    } catch (err) {
+      setGlobalError(
+        err instanceof Error ? err.message : "Error inesperado al subir GPS.",
+      );
+    } finally {
+      setIsSavingGps(false);
+    }
+  }
+
+  async function handleSaveGpsOffset() {
+    setGlobalError(null);
+    setGpsNotice(null);
+    const parsedOffset = Number.parseFloat(gpsOffsetInput);
+    if (!Number.isFinite(parsedOffset)) {
+      setGlobalError("Ingresá un desfase válido en segundos (p. ej. 0, -2.5, 4).");
+      return;
+    }
+
+    setIsSavingGps(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("surveys")
+        .update({ gps_time_offset_seconds: parsedOffset })
+        .eq("id", surveyId);
+
+      if (error) {
+        setGlobalError(`No se pudo guardar el desfase GPS: ${error.message}`);
+        return;
+      }
+      setGpsNotice(
+        `Desfase actualizado a ${parsedOffset} s. Si ya procesaste el video, usá "Reprocesar" para aplicar el nuevo ajuste.`,
+      );
+      router.refresh();
+    } finally {
+      setIsSavingGps(false);
+    }
+  }
+
   async function handleStartProcessing() {
     setGlobalError(null);
     setIsStartingProcessing(true);
@@ -658,6 +764,86 @@ export function SurveyUploadWorkspace({
             );
           })}
         </div>
+      </div>
+
+      <div className="rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+              Paso 2b · GPS externo (GPX / NMEA) y desfase de reloj
+            </p>
+            <h3 className="mt-1 text-base font-semibold text-[#162328]">
+              Sincronización de recorrido
+            </h3>
+            <p className="mt-1 text-xs text-[#526066]">
+              Para iPhone, cargá el archivo <code>.gpx</code> grabado en paralelo.
+              Si no hay archivo externo, el worker intentará leer telemetría
+              GPMF embebida o procesará a 1 fotograma/s sin mapa.
+            </p>
+            <p className="mt-2 text-xs text-[#162328]">
+              <strong>Estado GPS actual:</strong>{" "}
+              {externalGpsPath
+                ? `${gpsSource.toUpperCase()} · ${externalGpsPath.split("/").pop()}`
+                : "Sin archivo GPS externo"}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <input
+                id="gps-file-input"
+                type="file"
+                accept=".gpx,.nmea,.txt,application/gpx+xml,text/xml,text/plain"
+                disabled={isSavingGps}
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  e.target.value = "";
+                  void handleGpsFileSelected(f);
+                }}
+                className="sr-only"
+              />
+              <label
+                htmlFor="gps-file-input"
+                className="inline-block cursor-pointer rounded-lg border border-[#0F3D4C] bg-white px-3 py-2 text-xs font-medium text-[#0F3D4C] hover:bg-[#0F3D4C]/5"
+              >
+                {externalGpsPath ? "Reemplazar GPX / NMEA" : "Subir GPX / NMEA"}
+              </label>
+            </div>
+
+            <div className="flex items-end gap-2">
+              <div>
+                <label
+                  htmlFor="gps-offset-input"
+                  className="block text-[11px] font-medium text-[#526066]"
+                >
+                  Desfase (s)
+                </label>
+                <input
+                  id="gps-offset-input"
+                  type="number"
+                  step="0.5"
+                  value={gpsOffsetInput}
+                  onChange={(e) => setGpsOffsetInput(e.target.value)}
+                  className="w-24 rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={isSavingGps}
+                onClick={() => void handleSaveGpsOffset()}
+                className="rounded-lg border border-[#C9C4B8] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#EFECE4] disabled:opacity-50"
+              >
+                Guardar desfase
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {gpsNotice && (
+          <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+            {gpsNotice}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">

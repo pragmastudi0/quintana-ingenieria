@@ -39,3 +39,7 @@ Durante el desarrollo de la Etapa 1 trabajamos contra **Supabase local** (`supab
 - [ ] Crear cuenta en https://modal.com y configurar token (`modal setup`).
 - [ ] Cargar secretos de Supabase (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`) en Modal Secrets.
 - [ ] Desplegar el worker con GPU NVIDIA L4 (`USD 0,000222/s` ≈ `USD 0,80/h`, escala a cero).
+
+## 4. Variables estrictamente locales (NUNCA configurar en la nube)
+
+- [ ] **`SIMULATE_STEP_DELAY_SECONDS`**: es una variable **exclusivamente para pruebas locales** (p. ej. simular la caída o cancelación de un worker en vivo). Por defecto está apagada (`0`) y **NUNCA** debe configurarse en Modal, Docker de producción ni variables de entorno de la nube.

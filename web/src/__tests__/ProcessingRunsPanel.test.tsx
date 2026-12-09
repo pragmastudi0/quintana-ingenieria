@@ -118,4 +118,90 @@ describe("ProcessingRunsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reprocesar" }));
     expect(onReprocess).toHaveBeenCalledWith("vid-1", "mock", "0.1.0");
   });
+
+  it("renders GPS quality summary and paso_no_implementado without marking revision_pendiente", () => {
+    render(
+      <ProcessingRunsPanel
+        runs={[
+          {
+            id: "run-stub",
+            video_id: "vid-1",
+            pipeline_version: "1.0",
+            model_name: "mock",
+            model_version: "0.1.0",
+            is_simulated: true,
+            license_status: "simulated",
+            status: "paso_no_implementado",
+            frames_extracted: 18,
+            frames_discarded: 5,
+            quality_summary: {
+              gps_source: "gpx",
+              gps_coverage_pct: 92.4,
+              max_gps_gap_seconds: 3.5,
+              gps_time_offset_seconds: -1.5,
+              frames_extracted: 18,
+              discarded_blur: 2,
+              discarded_exposure: 1,
+              discarded_stopped: 2,
+            },
+            started_at: null,
+            completed_at: "2026-12-09T12:05:00Z",
+            created_at: "2026-12-09T12:00:00Z",
+          },
+        ]}
+        jobs={[
+          {
+            id: "job-detect-0",
+            run_id: "run-stub",
+            video_id: "vid-1",
+            job_type: "detect_defects",
+            segment_index: 0,
+            segment_start_seconds: 0,
+            segment_end_seconds: 120,
+            status: "not_implemented",
+            attempts: 1,
+            max_attempts: 3,
+            progress_pct: 0,
+            error_message: "Paso no implementado todavía",
+            locked_by: null,
+          },
+        ]}
+        events={[
+          {
+            id: "ev-stub",
+            run_id: "run-stub",
+            from_status: "procesando",
+            to_status: "paso_no_implementado",
+            message: "Paso no implementado todavía: detección automática",
+            created_at: "2026-12-09T12:05:00Z",
+          },
+        ]}
+        videos={[
+          {
+            id: "vid-1",
+            chapterIndex: 1,
+            filename: "IMG_1001.MOV",
+            sha256: "abcdef1234567890abcdef1234567890",
+          },
+        ]}
+        busyRunId={null}
+        onCancelRun={vi.fn()}
+        onRetryRun={vi.fn()}
+        onReprocessVideo={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getAllByText("Paso no implementado todavía").length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("Revisión pendiente")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Resumen de calidad GPS y fotogramas"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/GPX externo/)).toBeInTheDocument();
+    expect(screen.getByText(/92\.4%/)).toBeInTheDocument();
+    expect(screen.getByText(/3\.5 s/)).toBeInTheDocument();
+    expect(screen.getByText(/-1\.5 s/)).toBeInTheDocument();
+    expect(screen.getByText(/2 movidos · 1 exposición · 2 detenido/)).toBeInTheDocument();
+  });
 });

@@ -6,6 +6,19 @@ import {
   SIMULATED_RESULT_BANNER,
 } from "@/lib/domain";
 
+export interface GpsQualitySummary {
+  gps_source?: string;
+  sampling_mode?: string;
+  gps_coverage_pct?: number;
+  max_gps_gap_seconds?: number;
+  gps_time_offset_seconds?: number;
+  frames_extracted?: number;
+  frames_discarded?: number;
+  discarded_blur?: number;
+  discarded_exposure?: number;
+  discarded_stopped?: number;
+}
+
 export interface ExistingRunRow {
   id: string;
   video_id: string;
@@ -15,6 +28,9 @@ export interface ExistingRunRow {
   is_simulated: boolean;
   license_status: string;
   status: string;
+  frames_extracted?: number;
+  frames_discarded?: number;
+  quality_summary?: GpsQualitySummary | null;
   started_at: string | null;
   completed_at: string | null;
   created_at: string;
@@ -81,6 +97,14 @@ const JOB_STATUS_LABELS: Record<string, string> = {
   completed: "Completado",
   failed: "Fallido",
   cancelled: "Cancelado",
+  not_implemented: "Paso no implementado todavía",
+};
+
+const GPS_SOURCE_LABELS: Record<string, string> = {
+  gpx: "GPX externo",
+  nmea: "NMEA externo",
+  gpmf: "GPMF embebido",
+  none: "Sin GPS (1 fotograma/s)",
 };
 
 const JOB_TYPE_LABELS: Record<string, string> = {
@@ -161,12 +185,26 @@ export function ProcessingRunsPanel({
             totalJobs > 0 ? Math.round((completedJobs / totalJobs) * 100) : 0;
           const isActive = ACTIVE_RUN_STATUSES.has(run.status);
           const isBusy = busyRunId === run.id;
+          const quality = run.quality_summary;
+          const hasQualitySummary = Boolean(
+            quality &&
+              (quality.gps_source !== undefined ||
+                quality.gps_coverage_pct !== undefined ||
+                (run.frames_extracted ?? 0) > 0),
+          );
           const failedJobWithError = runJobs.find(
             (j) => j.status === "failed" && j.error_message,
           );
           const nextVersionValue =
             reprocessVersions[run.id] ?? suggestNextVersion(run.model_version);
           const historyOpen = expandedHistory[run.id] ?? true;
+
+          const statusBadgeClass =
+            run.status === "paso_no_implementado"
+              ? "bg-amber-100 text-amber-900 border border-amber-300"
+              : run.status === "error_recuperable"
+                ? "bg-red-100 text-red-900 border border-red-300"
+                : "bg-[#0F3D4C] text-white";
 
           return (
             <div
@@ -181,7 +219,9 @@ export function ProcessingRunsPanel({
                         ? `Cap. ${video.chapterIndex} · ${video.filename}`
                         : `Corrida ${run.id.slice(0, 8)}`}
                     </span>
-                    <span className="rounded-full bg-[#0F3D4C] px-2.5 py-0.5 text-xs font-medium text-white">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadgeClass}`}
+                    >
                       {PROCESSING_STATUS_LABELS[run.status] ?? run.status}
                     </span>
                     {(run.is_simulated || run.model_name === "mock") && (
@@ -236,6 +276,55 @@ export function ProcessingRunsPanel({
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
                   <strong>Motivo del error:</strong>{" "}
                   {failedJobWithError.error_message}
+                </div>
+              )}
+
+              {hasQualitySummary && quality && (
+                <div className="rounded-lg border border-[#DCD7CC] bg-white px-4 py-3 text-xs">
+                  <p className="font-semibold text-[#0F3D4C]">
+                    Resumen de calidad GPS y fotogramas
+                  </p>
+                  <div className="mt-2 grid gap-2 text-[#526066] sm:grid-cols-2 md:grid-cols-3">
+                    <div>
+                      <span className="font-medium text-[#162328]">
+                        Fuente GPS:
+                      </span>{" "}
+                      {GPS_SOURCE_LABELS[quality.gps_source ?? "none"] ??
+                        quality.gps_source}
+                    </div>
+                    <div>
+                      <span className="font-medium text-[#162328]">
+                        Cobertura GPS:
+                      </span>{" "}
+                      {(quality.gps_coverage_pct ?? 0).toFixed(1)}%
+                    </div>
+                    <div>
+                      <span className="font-medium text-[#162328]">
+                        Corte más largo:
+                      </span>{" "}
+                      {(quality.max_gps_gap_seconds ?? 0).toFixed(1)} s
+                    </div>
+                    <div>
+                      <span className="font-medium text-[#162328]">
+                        Desfase aplicado:
+                      </span>{" "}
+                      {(quality.gps_time_offset_seconds ?? 0).toFixed(1)} s
+                    </div>
+                    <div>
+                      <span className="font-medium text-[#162328]">
+                        Fotogramas guardados:
+                      </span>{" "}
+                      {quality.frames_extracted ?? run.frames_extracted ?? 0}
+                    </div>
+                    <div>
+                      <span className="font-medium text-[#162328]">
+                        Descartados:
+                      </span>{" "}
+                      {quality.discarded_blur ?? 0} movidos ·{" "}
+                      {quality.discarded_exposure ?? 0} exposición ·{" "}
+                      {quality.discarded_stopped ?? 0} detenido
+                    </div>
+                  </div>
                 </div>
               )}
 

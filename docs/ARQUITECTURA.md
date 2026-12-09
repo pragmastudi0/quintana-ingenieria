@@ -42,7 +42,10 @@ Este documento describe la arquitectura vigente del proyecto. Se mantiene actual
 - **A. Cámara principal (iPhone), GPX prioritario y grabaciones divididas:**
   - **Cámara definida para Etapa 1:** **iPhone, app Cámara nativa, 4K 30 fps, HDR apagado, lente 1×**.
   - Como el video de iPhone solo guarda la ubicación inicial y no el recorrido continuo, la **fuente principal de GPS pasa a ser un archivo GPX** grabado en paralelo en el mismo teléfono; la telemetría **GPMF** (GoPro) queda como opción secundaria.
-  - **Sincronización video ↔ GPX:** se alinea por la hora de inicio de grabación (`creation_time` / metadatos del archivo de video) contra las marcas de tiempo UTC del GPX, más un ajuste manual de desfase en segundos (`surveys.gps_time_offset_seconds`) configurable en el relevamiento.
+  - **Sincronización video ↔ GPX:** se alinea priorizando el tag **`com.apple.quicktime.creationdate`** (que incluye zona horaria exacta), con `creation_time` como respaldo, contra las marcas de tiempo UTC del GPX, más el ajuste manual de desfase en segundos (`surveys.gps_time_offset_seconds`) configurable desde el relevamiento.
+  - **Extracción VFR-safe y orientación real (Hito 1.3):** como el iPhone puede grabar con tasa de cuadros variable (VFR) y metadatos de rotación (*Display Matrix*), el worker consulta los timestamps reales (`pts_time`) con `ffprobe` (nunca `índice × fps`) y extrae con `ffmpeg` aplicando la rotación automática.
+  - **Muestreo, filtros de calidad y evidencia:** muestrea 1 fotograma cada **3 m** con GPS (descartando velocidad `< 3 km/h`) interpolando linealmente entre los dos puntos más cercanos del GPX (1 Hz), o 1 fotograma cada **1 s** sin GPS (descartando detención por diferencia visual). Descarta movidos (varianza del laplaciano) y mala exposición. Los fotogramas aceptados se suben al bucket privado `survey-frames` en JPEG de alta calidad a resolución completa, sin recortes ni filtros, con su propio `sha256`.
+  - **Resumen de calidad y pasos stub:** cada corrida persiste `processing_runs.quality_summary` (% de cobertura GPS, corte más largo en segundos, desfase aplicado y descartes por motivo). Mientras el detector de Hito 1.4 no esté implementado, `detect_defects` marca el trabajo como `not_implemented` y deja la corrida en `paso_no_implementado` (*«Paso no implementado todavía»*), nunca en `revision_pendiente`.
   - Para cámaras que dividen grabaciones largas en capítulos (ej. `GX01xxxx`, `GX02xxxx`…), `survey_videos` incluye `chapter_index`, `recording_group_id` y `time_offset_seconds` para unir archivos continuos en un único relevamiento, conservando el `sha256` propio de cada archivo.
   - `surveys` soporta `gps_source` (`gpx` | `gpmf` | `nmea` | `none`), `external_gps_path`, `gps_time_offset_seconds` y `track_geom` unificado.
 - **B. Aislamiento del `MockDetector`:**
@@ -69,6 +72,7 @@ Migraciones en [supabase/migrations/](../supabase/migrations/):
 - Inicial: [20261208213000_initial_schema.sql](../supabase/migrations/20261208213000_initial_schema.sql)
 - Hito 1.1 (Storage + desfase GPX + hardening RLS + RPC cola inicial): [20261208220000_hito_1_1_storage_gps_and_rls_hardening.sql](../supabase/migrations/20261208220000_hito_1_1_storage_gps_and_rls_hardening.sql)
 - Hito 1.2 (cola por tramos, `claim_next_job`, leases, reintentos, cancelación y reprocesamiento): [20261208231500_hito_1_2_queue_and_segments.sql](../supabase/migrations/20261208231500_hito_1_2_queue_and_segments.sql)
+- Hito 1.3 (estados `paso_no_implementado`/`not_implemented`, `recorded_at`/`rotation_degrees`/`is_vfr`, `quality_summary`, bucket privado `survey-frames`): [20261209003000_hito_1_3_frames_gps_and_stub_status.sql](../supabase/migrations/20261209003000_hito_1_3_frames_gps_and_stub_status.sql)
 
 Tablas principales:
 

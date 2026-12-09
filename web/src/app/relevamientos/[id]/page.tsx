@@ -37,7 +37,7 @@ export default async function SurveyDetailPage({
   const { data: survey } = await supabase
     .from("surveys")
     .select(
-      "id, org_id, km_from, km_to, direction, survey_date, camera_model, gps_source, gps_time_offset_seconds, routes(code, name)",
+      "id, org_id, km_from, km_to, direction, survey_date, camera_model, gps_source, external_gps_path, gps_time_offset_seconds, routes(code, name)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -57,7 +57,7 @@ export default async function SurveyDetailPage({
   const { data: runs } = await supabase
     .from("processing_runs")
     .select(
-      "id, video_id, pipeline_version, model_name, model_version, is_simulated, license_status, status, started_at, completed_at, created_at",
+      "id, video_id, pipeline_version, model_name, model_version, is_simulated, license_status, status, frames_extracted, frames_discarded, quality_summary, started_at, completed_at, created_at",
     )
     .eq("survey_id", survey.id)
     .order("created_at", { ascending: false });
@@ -145,6 +145,9 @@ export default async function SurveyDetailPage({
           initialRuns={(runs ?? []) as ExistingRunRow[]}
           initialJobs={(jobs ?? []) as ProcessingJobRow[]}
           initialEvents={(events ?? []) as ProcessingEventRow[]}
+          initialGpsSource={survey.gps_source}
+          initialExternalGpsPath={survey.external_gps_path}
+          initialGpsTimeOffsetSeconds={Number(survey.gps_time_offset_seconds ?? 0)}
         />
       </main>
     </div>
