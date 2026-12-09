@@ -1,16 +1,92 @@
--- Semilla inicial para la Etapa 1.
--- Cuando definas el nombre definitivo de la organización y crees tu usuario en Supabase Auth,
--- podés actualizar el nombre y vincular el usuario en `public.organization_members`.
+-- Semilla para desarrollo local (`supabase start` / `supabase db reset`).
+-- Crea la organización inicial y un usuario de prueba listo para iniciar sesión en local.
+-- NO ejecutar estas credenciales de prueba en entornos productivos (ver docs/PENDIENTES_NUBE.md).
 
 insert into public.organizations (name, slug)
 values ('Organización Piloto', 'organizacion-inicial')
 on conflict (slug) do nothing;
 
--- Ejemplo para vincular un usuario ya creado en Authentication -> Users:
--- insert into public.organization_members (org_id, user_id, role)
--- select o.id, u.id, 'admin'
--- from public.organizations o
--- cross join auth.users u
--- where o.slug = 'organizacion-inicial'
---   and u.email = 'tu-email@empresa.com'
--- on conflict do nothing;
+do $$
+declare
+  v_org_id uuid;
+  v_user_id uuid := '00000000-0000-4000-8000-000000000001';
+  v_email text := 'piloto@vial.local';
+  v_password text := 'Piloto2026!';
+begin
+  select id into v_org_id
+  from public.organizations
+  where slug = 'organizacion-inicial';
+
+  if not exists (select 1 from auth.users where id = v_user_id or email = v_email) then
+    insert into auth.users (
+      instance_id,
+      id,
+      aud,
+      role,
+      email,
+      encrypted_password,
+      email_confirmed_at,
+      raw_app_meta_data,
+      raw_user_meta_data,
+      created_at,
+      updated_at,
+      confirmation_token,
+      email_change,
+      email_change_token_new,
+      recovery_token
+    )
+    values (
+      '00000000-0000-0000-0000-000000000000',
+      v_user_id,
+      'authenticated',
+      'authenticated',
+      v_email,
+      extensions.crypt(v_password, extensions.gen_salt('bf')),
+      now(),
+      '{"provider":"email","providers":["email"]}'::jsonb,
+      '{"full_name":"Usuario Piloto Local"}'::jsonb,
+      now(),
+      now(),
+      '',
+      '',
+      '',
+      ''
+    );
+  else
+    select id into v_user_id
+    from auth.users
+    where email = v_email
+    limit 1;
+  end if;
+
+  insert into auth.identities (
+    id,
+    user_id,
+    provider_id,
+    identity_data,
+    provider,
+    last_sign_in_at,
+    created_at,
+    updated_at
+  )
+  values (
+    v_user_id,
+    v_user_id,
+    v_user_id::text,
+    jsonb_build_object(
+      'sub', v_user_id::text,
+      'email', v_email,
+      'email_verified', true
+    ),
+    'email',
+    now(),
+    now(),
+    now()
+  )
+  on conflict (provider_id, provider) do nothing;
+
+  insert into public.organization_members (org_id, user_id, role)
+  values (v_org_id, v_user_id, 'admin')
+  on conflict (org_id, user_id) do nothing;
+end;
+$$;
