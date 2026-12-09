@@ -486,17 +486,9 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
             time_offset_seconds=0.0,
         )
 
-        uploaded_frames: list[tuple[str, int]] = []
         monkeypatch.setattr(
-            "vial_worker.handlers.download_storage_bytes",
-            lambda **kwargs: gpx_bytes,
-        )
-        monkeypatch.setattr(
-            "vial_worker.handlers.upload_evidence_frame",
-            lambda **kwargs: (
-                uploaded_frames.append((kwargs["storage_path"], len(kwargs["jpeg_bytes"])))
-                or kwargs["storage_path"]
-            ),
+            "vial_worker.handlers.download_and_cache_gps",
+            lambda **kwargs: (gpx_bytes, False),
         )
 
         run_id = _enqueue_as_user(DATABASE_URL, fx, model_version="0.3.0")
@@ -537,7 +529,8 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
         handle_detect_defects(job_detect, q, settings, lambda: False)
 
         assert not cached_file.exists()
-        assert len(uploaded_frames) >= 2
+        local_jpegs = sorted((tmp_path / "frames" / str(run_id)).glob("frame_*.jpg"))
+        assert len(local_jpegs) >= 2
 
         with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
             run = conn.execute(
@@ -554,7 +547,8 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
             ).fetchone()
             frames = conn.execute(
                 """
-                select extensions.ST_SRID(geom) as srid, position_confidence, chainage_is_estimated
+                select extensions.ST_SRID(geom) as srid, position_confidence,
+                       chainage_is_estimated, is_uploaded_evidence, file_size_bytes
                 from public.video_frames
                 where run_id = %s
                 """,
@@ -563,13 +557,46 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
 
         assert run is not None
         assert run["status"] == "paso_no_implementado"
-        assert run["frames_extracted"] == len(uploaded_frames)
+        assert run["frames_extracted"] == len(local_jpegs)
         assert run["quality_summary"]["gps_source"] == "gpx"
         assert run["quality_summary"]["gps_coverage_pct"] >= 90.0
+        assert run["quality_summary"]["local_frames_bytes"] > 0
+        assert run["quality_summary"]["uploaded_evidence_bytes"] == 0
         assert detect_row is not None and detect_row["status"] == "not_implemented"
-        assert len(frames) == len(uploaded_frames)
+        assert len(frames) == len(local_jpegs)
         assert all(f["srid"] == 4326 for f in frames)
         assert all(f["position_confidence"] in ("B", "C") for f in frames)
         assert all(f["chainage_is_estimated"] is True for f in frames)
+        assert all(f["is_uploaded_evidence"] is False for f in frames)
+        assert all((f["file_size_bytes"] or 0) > 0 for f in frames)
+    finally:
+        _cleanup_fixture(DATABASE_URL, fx)
+
+
+def test_non_recoverable_error_stops_on_first_attempt() -> None:
+    assert DATABASE_URL is not None
+    fx = _create_fixture(DATABASE_URL)
+    try:
+        run_id = _enqueue_as_user(DATABASE_URL, fx, model_version="0.4.0")
+        q = QueueClient(DATABASE_URL)
+
+        job = q.claim_next_job("w-404", lease_seconds=60)
+        assert job is not None
+        failed = q.fail_job(
+            job["id"],
+            "w-404",
+            "Archivo inexistente en Storage: HTTP 404",
+            base_backoff_seconds=0,
+            non_recoverable=True,
+        )
+        assert failed["status"] == "failed"
+        assert q.claim_next_job("w-other", lease_seconds=60) is None
+
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+            run = conn.execute(
+                "select status from public.processing_runs where id = %s",
+                (run_id,),
+            ).fetchone()
+        assert run is not None and run["status"] == "error_no_recuperable"
     finally:
         _cleanup_fixture(DATABASE_URL, fx)

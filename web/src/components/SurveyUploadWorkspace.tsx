@@ -55,6 +55,13 @@ interface UploadItemState {
   errorMessage: string | null;
 }
 
+export interface SurveyQualityConfig {
+  min_blur_variance?: number;
+  min_brightness_mean?: number;
+  max_brightness_mean?: number;
+  max_overexposed_ratio?: number;
+}
+
 interface SurveyUploadWorkspaceProps {
   orgId: string;
   surveyId: string;
@@ -65,6 +72,7 @@ interface SurveyUploadWorkspaceProps {
   initialGpsSource?: string;
   initialExternalGpsPath?: string | null;
   initialGpsTimeOffsetSeconds?: number;
+  initialQualityConfig?: SurveyQualityConfig;
 }
 
 function generateUuid(): string {
@@ -92,6 +100,7 @@ export function SurveyUploadWorkspace({
   initialGpsSource = "none",
   initialExternalGpsPath = null,
   initialGpsTimeOffsetSeconds = 0,
+  initialQualityConfig = {},
 }: SurveyUploadWorkspaceProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -132,6 +141,19 @@ export function SurveyUploadWorkspace({
   );
   const [isSavingGps, setIsSavingGps] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
+  const [showQualitySettings, setShowQualitySettings] = useState(false);
+  const [minBlurVariance, setMinBlurVariance] = useState(
+    String(initialQualityConfig.min_blur_variance ?? 30),
+  );
+  const [minBrightnessMean, setMinBrightnessMean] = useState(
+    String(initialQualityConfig.min_brightness_mean ?? 22),
+  );
+  const [maxBrightnessMean, setMaxBrightnessMean] = useState(
+    String(initialQualityConfig.max_brightness_mean ?? 225),
+  );
+  const [maxOverexposedRatio, setMaxOverexposedRatio] = useState(
+    String(initialQualityConfig.max_overexposed_ratio ?? 0.35),
+  );
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [isPreparingFiles, setIsPreparingFiles] = useState(false);
   const [isStartingProcessing, setIsStartingProcessing] = useState(false);
@@ -448,11 +470,7 @@ export function SurveyUploadWorkspace({
       const supabase = createClient();
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
       const storagePath = `${orgId}/${surveyId}/${safeName}`;
-      const lowerName = file.name.toLowerCase();
-      const nextSource =
-        lowerName.endsWith(".nmea") || lowerName.endsWith(".txt")
-          ? "nmea"
-          : "gpx";
+      const nextSource = "gpx";
 
       const { error: uploadError } = await supabase.storage
         .from("survey-gps")
@@ -512,6 +530,58 @@ export function SurveyUploadWorkspace({
       setGpsNotice(
         `Desfase actualizado a ${parsedOffset} s. Si ya procesaste el video, usá "Reprocesar" para aplicar el nuevo ajuste.`,
       );
+      router.refresh();
+    } finally {
+      setIsSavingGps(false);
+    }
+  }
+
+  async function handleSaveQualityConfig() {
+    setGlobalError(null);
+    setGpsNotice(null);
+    const blur = Number.parseFloat(minBlurVariance);
+    const minBri = Number.parseFloat(minBrightnessMean);
+    const maxBri = Number.parseFloat(maxBrightnessMean);
+    const maxOver = Number.parseFloat(maxOverexposedRatio);
+
+    if (
+      !Number.isFinite(blur) ||
+      !Number.isFinite(minBri) ||
+      !Number.isFinite(maxBri) ||
+      !Number.isFinite(maxOver) ||
+      blur < 0 ||
+      minBri < 0 ||
+      maxBri > 255 ||
+      minBri >= maxBri ||
+      maxOver < 0 ||
+      maxOver > 1
+    ) {
+      setGlobalError(
+        "Revisá los umbrales de calidad: brillo entre 0 y 255 (mín < máx) y proporción sobreexpuesta entre 0 y 1.",
+      );
+      return;
+    }
+
+    setIsSavingGps(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("surveys")
+        .update({
+          quality_config: {
+            min_blur_variance: blur,
+            min_brightness_mean: minBri,
+            max_brightness_mean: maxBri,
+            max_overexposed_ratio: maxOver,
+          },
+        })
+        .eq("id", surveyId);
+
+      if (error) {
+        setGlobalError(`No se pudieron guardar los umbrales: ${error.message}`);
+        return;
+      }
+      setGpsNotice("Umbrales de desenfoque y exposición guardados para próximas corridas.");
       router.refresh();
     } finally {
       setIsSavingGps(false);
@@ -770,7 +840,7 @@ export function SurveyUploadWorkspace({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
-              Paso 2b · GPS externo (GPX / NMEA) y desfase de reloj
+              Paso 2b · GPS externo (GPX) y desfase de reloj
             </p>
             <h3 className="mt-1 text-base font-semibold text-[#162328]">
               Sincronización de recorrido
@@ -793,7 +863,7 @@ export function SurveyUploadWorkspace({
               <input
                 id="gps-file-input"
                 type="file"
-                accept=".gpx,.nmea,.txt,application/gpx+xml,text/xml,text/plain"
+                accept=".gpx,application/gpx+xml,text/xml"
                 disabled={isSavingGps}
                 onChange={(e) => {
                   const f = e.target.files?.[0] ?? null;
@@ -806,7 +876,7 @@ export function SurveyUploadWorkspace({
                 htmlFor="gps-file-input"
                 className="inline-block cursor-pointer rounded-lg border border-[#0F3D4C] bg-white px-3 py-2 text-xs font-medium text-[#0F3D4C] hover:bg-[#0F3D4C]/5"
               >
-                {externalGpsPath ? "Reemplazar GPX / NMEA" : "Subir GPX / NMEA"}
+                {externalGpsPath ? "Reemplazar GPX" : "Subir GPX"}
               </label>
             </div>
 
@@ -844,6 +914,97 @@ export function SurveyUploadWorkspace({
             {gpsNotice}
           </p>
         )}
+
+        <div className="mt-4 border-t border-[#EAE6DC] pt-3">
+          <button
+            type="button"
+            onClick={() => setShowQualitySettings((prev) => !prev)}
+            className="text-xs font-medium text-[#0F3D4C] hover:underline"
+          >
+            {showQualitySettings
+              ? "Ocultar umbrales de desenfoque y exposición"
+              : "Configurar umbrales de desenfoque y exposición"}
+          </button>
+
+          {showQualitySettings && (
+            <div className="mt-3 grid gap-3 sm:grid-cols-5">
+              <div>
+                <label
+                  htmlFor="q-blur"
+                  className="block text-[11px] font-medium text-[#526066]"
+                >
+                  Laplaciano mín.
+                </label>
+                <input
+                  id="q-blur"
+                  type="number"
+                  step="1"
+                  value={minBlurVariance}
+                  onChange={(e) => setMinBlurVariance(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-2 py-1 text-xs"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="q-min-bri"
+                  className="block text-[11px] font-medium text-[#526066]"
+                >
+                  Brillo mín. (0–255)
+                </label>
+                <input
+                  id="q-min-bri"
+                  type="number"
+                  step="1"
+                  value={minBrightnessMean}
+                  onChange={(e) => setMinBrightnessMean(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-2 py-1 text-xs"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="q-max-bri"
+                  className="block text-[11px] font-medium text-[#526066]"
+                >
+                  Brillo máx. (0–255)
+                </label>
+                <input
+                  id="q-max-bri"
+                  type="number"
+                  step="1"
+                  value={maxBrightnessMean}
+                  onChange={(e) => setMaxBrightnessMean(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-2 py-1 text-xs"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="q-over"
+                  className="block text-[11px] font-medium text-[#526066]"
+                >
+                  Sobreexp. máx. (0–1)
+                </label>
+                <input
+                  id="q-over"
+                  type="number"
+                  step="0.05"
+                  value={maxOverexposedRatio}
+                  onChange={(e) => setMaxOverexposedRatio(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-2 py-1 text-xs"
+                />
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  disabled={isSavingGps}
+                  onClick={() => void handleSaveQualityConfig()}
+                  className="w-full rounded-lg border border-[#C9C4B8] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#EFECE4] disabled:opacity-50"
+                >
+                  Guardar umbrales
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">

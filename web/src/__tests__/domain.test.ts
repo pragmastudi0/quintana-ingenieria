@@ -29,9 +29,12 @@ describe("domain rules for Etapa 1", () => {
     expect(formatChainageLabel(null, true)).toBe("Sin progresiva");
   });
 
-  it("maps paso_no_implementado explicitly in Spanish", () => {
+  it("maps paso_no_implementado and error_no_recuperable in Spanish", () => {
     expect(PROCESSING_STATUS_LABELS.paso_no_implementado).toBe(
       "Paso no implementado todavía",
+    );
+    expect(PROCESSING_STATUS_LABELS.error_no_recuperable).toBe(
+      "Error no recuperable",
     );
   });
 });

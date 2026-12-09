@@ -6,6 +6,7 @@ import pytest
 
 from vial_worker.gps import (
     GpsPoint,
+    assess_gps_sync,
     build_linestring_wkt,
     compute_gps_quality,
     compute_position_confidence,
@@ -14,7 +15,6 @@ from vial_worker.gps import (
     haversine_meters,
     interpolate_position,
     parse_gpx,
-    parse_nmea,
 )
 
 SAMPLE_GPX = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -66,19 +66,6 @@ def test_interpolate_respects_max_gap_and_invalid_xml() -> None:
         parse_gpx(b"<not-xml")
 
 
-def test_parse_nmea_rmc() -> None:
-    nmea = (
-        b"$GPRMC,120000.00,A,3125.2000,S,06411.2800,W,032.4,090.0,091226,,,A*00\n"
-        b"$GNRMC,120001.00,A,3125.1900,S,06411.2800,W,032.4,000.0,091226,,,A*00\n"
-        b"$GPRMC,120002.00,V,3125.1900,S,06411.2800,W,000.0,000.0,091226,,,N*00\n"
-    )
-    points = parse_nmea(nmea)
-    assert len(points) == 2  # ignora status V
-    assert points[0].lat == pytest.approx(-31.42, abs=1e-4)
-    assert points[0].lon == pytest.approx(-64.188, abs=1e-4)
-    assert points[0].speed_kmh == pytest.approx(60.0, abs=0.5)
-
-
 def test_gps_quality_coverage_and_gap() -> None:
     t0 = datetime(2026, 12, 9, 12, 0, 0, tzinfo=UTC)
     # Cobertura 0..4s, hueco de 6s (4..10), cobertura 10..12s -> video 12s
@@ -93,8 +80,62 @@ def test_gps_quality_coverage_and_gap() -> None:
     assert stats["max_gps_gap_seconds"] == pytest.approx(6.0, abs=0.1)
 
 
+def test_gpx_out_of_time_range_reports_warning_and_suggested_offset() -> None:
+    # GPX grabado el 27 de mayo de 2025; video grabado el 9 de diciembre de 2026
+    gpx_start = datetime(2025, 5, 27, 17, 0, 0, tzinfo=UTC)
+    pts = [
+        GpsPoint(gpx_start + timedelta(seconds=s), -31.57 + s * 0.0001, -64.58, 50.0, 0.0)
+        for s in range(0, 61)
+    ]
+    video_recorded_at = datetime(2026, 12, 9, 12, 0, 0, tzinfo=UTC)
+
+    sync = assess_gps_sync(pts, video_recorded_at, duration_seconds=60.0)
+    assert sync.sync_status == "no_overlap"
+    assert sync.warning == "El GPX no coincide con el horario del video"
+    assert sync.effective_video_start_utc is None
+    assert sync.gps_coverage_pct == 0.0
+    assert sync.video_start_iso == "2026-12-09T12:00:00Z"
+    assert sync.video_end_iso == "2026-12-09T12:01:00Z"
+    assert sync.gpx_start_iso == "2025-05-27T17:00:00Z"
+    assert sync.gpx_end_iso == "2025-05-27T17:01:00Z"
+    assert sync.suggested_offset_seconds == pytest.approx(
+        (gpx_start - video_recorded_at).total_seconds(), abs=0.2
+    )
+
+
+def test_partial_overlap_and_missing_creation_time_anchoring() -> None:
+    gpx_start = datetime(2025, 5, 27, 17, 0, 0, tzinfo=UTC)
+    pts = [
+        GpsPoint(gpx_start + timedelta(seconds=s), -31.57 + s * 0.0001, -64.58, 50.0, 0.0)
+        for s in range(0, 101)
+    ]
+
+    # Solapamiento completo (video 100% cubierto por el GPX)
+    aligned = assess_gps_sync(pts, gpx_start, duration_seconds=100.0)
+    assert aligned.sync_status == "aligned"
+    assert aligned.warning is None
+    assert aligned.gps_coverage_pct == pytest.approx(100.0, abs=0.5)
+    assert aligned.effective_video_start_utc == gpx_start
+
+    # Solapamiento parcial (video empieza en t=+60s por 100s -> 40% cubierto)
+    partial = assess_gps_sync(
+        pts, gpx_start + timedelta(seconds=60), duration_seconds=100.0
+    )
+    assert partial.sync_status == "partial_overlap"
+    assert partial.warning is not None and "Solapamiento parcial" in partial.warning
+    assert partial.gps_coverage_pct == pytest.approx(40.0, abs=1.0)
+
+    # Video sin fecha embebida se alinea a inicio del GPX con confianza C
+    anchored = assess_gps_sync(pts, None, duration_seconds=80.0)
+    assert anchored.sync_status == "anchored_no_video_timestamp"
+    assert anchored.anchored_without_video_clock is True
+    assert anchored.effective_video_start_utc == gpx_start
+    assert anchored.gps_coverage_pct == pytest.approx(100.0, abs=1.0)
+
+
 def test_chainage_and_confidence_never_A() -> None:
     assert compute_position_confidence(True, 1.0) == "B"
+    assert compute_position_confidence(True, 1.0, anchored_without_video_clock=True) == "C"
     assert compute_position_confidence(True, 4.0) == "C"
     assert compute_position_confidence(False, None) == "none"
     assert compute_position_confidence(True, 0.0) != "A"

@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(11);
+select plan(16);
 
 do $$
 declare
@@ -180,6 +180,71 @@ select is(
   (select count(*)::int from public.video_frames where video_id = 'd5555555-5555-5555-5555-555555555551'),
   0,
   'usuario B no puede leer video_frames de Org A por RLS'
+);
+
+-- 6. Retiro de NMEA, quality_config, file_size_bytes/is_uploaded_evidence y fail_job no recuperable
+select set_config('request.jwt.claim.sub', 'd1111111-1111-1111-1111-111111111111', true);
+
+select is(
+  (select is_uploaded_evidence from public.video_frames where video_id = 'd5555555-5555-5555-5555-555555555551' limit 1),
+  false,
+  'video_frames inicia con is_uploaded_evidence = false mientras vive en caché local'
+);
+
+select throws_ok(
+  $$update public.surveys set gps_source = 'nmea' where id = 'd4444444-4444-4444-4444-444444444441'$$,
+  '23514',
+  null,
+  'surveys rechaza gps_source = nmea'
+);
+
+update public.surveys
+set quality_config = jsonb_build_object('min_blur_variance', 45, 'max_brightness_mean', 220)
+where id = 'd4444444-4444-4444-4444-444444444441';
+
+select is(
+  (select (quality_config->>'min_blur_variance')::int from public.surveys where id = 'd4444444-4444-4444-4444-444444444441'),
+  45,
+  'surveys almacena quality_config con umbrales configurables'
+);
+
+reset role;
+set local role service_role;
+
+do $$
+declare
+  v_survey2 uuid := 'd4444444-4444-4444-4444-444444444449';
+  v_video2 uuid := 'd5555555-5555-5555-5555-555555555559';
+  v_run2 uuid := 'd6666666-6666-6666-6666-666666666669';
+  v_job2 public.processing_jobs%rowtype;
+begin
+  insert into public.surveys (id, org_id, route_id, direction, survey_date, created_by)
+  values (v_survey2, 'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'd3333333-3333-3333-3333-333333333331', 'ascendente', '2026-12-09', 'd1111111-1111-1111-1111-111111111111');
+
+  insert into public.survey_videos (id, org_id, survey_id, chapter_index, storage_path, original_filename, file_size_bytes, upload_status, uploaded_by)
+  values (v_video2, 'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', v_survey2, 1, 'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/s/missing.mp4', 'missing.mp4', 1024, 'uploaded', 'd1111111-1111-1111-1111-111111111111');
+
+  insert into public.processing_runs (id, org_id, survey_id, video_id, pipeline_version, model_name, model_version, license_status, idempotency_key, status)
+  values (v_run2, 'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', v_survey2, v_video2, '1.0', 'mock', '0.1.0', 'simulated', 'nonrec-test-key', 'en_cola');
+
+  insert into public.processing_jobs (org_id, run_id, video_id, job_type, segment_index, idempotency_key, status)
+  values ('daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', v_run2, v_video2, 'validate_video', 0, 'nonrec-job-key', 'queued');
+
+  select * into v_job2 from public.claim_next_job('w-404', 60, null);
+  perform public.fail_job(v_job2.id, 'w-404', 'Archivo no encontrado en Storage: HTTP 404', 0, true);
+end;
+$$;
+
+select is(
+  (select status from public.processing_runs where id = 'd6666666-6666-6666-6666-666666666669'),
+  'error_no_recuperable',
+  'fail_job con p_non_recoverable lleva la corrida directo a error_no_recuperable'
+);
+
+select is(
+  (select count(*)::int from public.claim_next_job('w-404-retry', 60, null)),
+  0,
+  'error_no_recuperable no vuelve a ser reclamado por ningún worker'
 );
 
 reset role;

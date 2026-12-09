@@ -7,8 +7,8 @@
 | **1.0** | Base (monorepo, Supabase + PostGIS + RLS, Next.js PWA + Auth, worker skeleton, CI) | Completado | Validado en local; nube diferida a `docs/PENDIENTES_NUBE.md` |
 | **1.1** | Relevamiento y carga (pgTAP + Storage TUS 10 GiB + formulario + disparo) | Completado | 66 tests pgTAP + prueba TUS con corte/reanudación en Supabase local |
 | **1.2** | Cola y worker (`FOR UPDATE SKIP LOCKED`, tramos 2 min, leases, reintentos, SHA-256) | Completado | 83 tests pgTAP + fixes: `paso_no_implementado` para stubs y `SIMULATE_STEP_DELAY_SECONDS=0` local-only |
-| **1.3** | Fotogramas y GPS (`ffprobe` HEVC/VFR/rotación, GPX/NMEA/GPMF, muestreo 3 m / 1 s, calidad) | Listo para probar | 94 tests pgTAP + 25 tests worker + Docker E2E; pendiente validación con video real de iPhone + GPX |
-| **1.4** | Detección inicial (`Detector` + `MockDetector` + propuesta/entrenamiento RF-DETR) | Pendiente | Requiere aprobación previa para 1.4(b) |
+| **1.3** | Fotogramas y GPS (`ffprobe` HEVC/VFR/rotación, GPX/GPMF, muestreo 3 m / 1 s, calidad) | Completado | 99 pgTAP + 31 pytest + Docker E2E solapado + prueba real `RP3404-1-km.mp4` (`1447` frames en `442,8 MB` locales, `0 B` en Storage, cobertura `92,8%`, `paso_no_implementado`) |
+| **1.4** | Detección inicial (`Detector` + `MockDetector` + `OnnxDetector` + agrupamiento) | En curso | — |
 | **1.5** | Resultados, mapa y validación (galería, MapLibre, bandeja, prueba 10 min e informe) | Pendiente | — |
 
 ## Decisiones tomadas
@@ -24,6 +24,11 @@
 9. **Control de egreso y caché local:** el worker cachea cada video por `sha256` en disco local durante la corrida para descargar una sola vez (~5–7 GB de egreso total estimado por corrida de prueba vs. 250 GB/mes de Supabase Pro).
 10. **Progresivas estimadas en Etapa 1:** `chainage_is_estimated = true` y confianza máxima `B` o `C` (nunca `A`) hasta incorporar ejes oficiales y calibración con mojones.
 11. **Estado explícito para pasos no implementados:** los pasos aún sin implementar (como `detect_defects` antes de Hito 1.4) llaman a `mark_job_not_implemented` y dejan la corrida en `paso_no_implementado` (*«Paso no implementado todavía»*), nunca en `revision_pendiente`. `SIMULATE_STEP_DELAY_SECONDS` permanece apagada por defecto (`0`) y marcada en [PENDIENTES_NUBE.md](PENDIENTES_NUBE.md) como estrictamente local.
+12. **Diagnóstico GPX, caché local y retiro de NMEA (revisión Hito 1.3):**
+    - Se retiró el soporte NMEA (`surveys.gps_source` admite solo `gpx`, `gpmf` y `none`).
+    - El archivo GPX se descarga una sola vez por corrida (cacheado junto al video). Si los horarios de video y GPX no se solapan, o si el solapamiento es parcial / falta `creation_time` (caso `RP3404-1-km.mp4`), la UI muestra el diagnóstico, rangos y desfase sugerido.
+    - Los fotogramas filtrados permanecen en caché local (`is_uploaded_evidence = false`); solo los fotogramas con detecciones subirán a `survey-frames` en Hito 1.4+. Los umbrales de desenfoque/exposición son configurables desde UI y env.
+    - Errores 400/404 de Storage pasan directo a `error_no_recuperable`; caídas de conexión PostgreSQL reintentan con backoff de 2 s hasta 60 s sin inundar el log.
 
 ## Organización y equipo definidos para Etapa 1
 

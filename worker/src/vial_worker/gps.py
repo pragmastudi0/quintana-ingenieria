@@ -10,6 +10,7 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,30 @@ class InterpolatedPosition:
     speed_kmh: float
     heading_deg: float | None
     gap_seconds: float
+
+
+SyncStatus = Literal[
+    "aligned",
+    "partial_overlap",
+    "no_overlap",
+    "anchored_no_video_timestamp",
+    "no_gps",
+]
+
+
+@dataclass(frozen=True)
+class GpsSyncAssessment:
+    effective_video_start_utc: datetime | None
+    sync_status: SyncStatus
+    warning: str | None
+    video_start_iso: str | None
+    video_end_iso: str | None
+    gpx_start_iso: str | None
+    gpx_end_iso: str | None
+    suggested_offset_seconds: float | None
+    gps_coverage_pct: float
+    max_gps_gap_seconds: float
+    anchored_without_video_clock: bool
 
 
 _EARTH_RADIUS_M = 6_371_000.0
@@ -173,88 +198,6 @@ def parse_gpx(data: bytes) -> list[GpsPoint]:
     return _derive_kinematics(raw_points)
 
 
-def _nmea_coord_to_decimal(raw: str, hemi: str) -> float | None:
-    if not raw or "." not in raw or hemi not in ("N", "S", "E", "W"):
-        return None
-    dot_idx = raw.index(".")
-    deg_digits = dot_idx - 2
-    if deg_digits <= 0:
-        return None
-    try:
-        deg = float(raw[:deg_digits])
-        minutes = float(raw[deg_digits:])
-    except ValueError:
-        return None
-    decimal = deg + minutes / 60.0
-    if hemi in ("S", "W"):
-        decimal = -decimal
-    return decimal
-
-
-def parse_nmea(data: bytes) -> list[GpsPoint]:
-    """Parsea sentencias NMEA $GPRMC/$GNRMC válidas (status A) a GpsPoint UTC."""
-    text = data.decode("utf-8", errors="ignore")
-    raw_points: list[GpsPoint] = []
-
-    for line in text.splitlines():
-        cleaned = line.strip()
-        if not cleaned.startswith("$"):
-            continue
-        body = cleaned.split("*", 1)[0]
-        parts = body.split(",")
-        if len(parts) < 10 or not parts[0].endswith("RMC"):
-            continue
-        if parts[2] != "A":
-            continue
-
-        time_str, date_str = parts[1], parts[9]
-        if len(time_str) < 6 or len(date_str) != 6:
-            continue
-        try:
-            hh = int(time_str[0:2])
-            mm = int(time_str[2:4])
-            ss_float = float(time_str[4:])
-            ss = int(ss_float)
-            micros = int(round((ss_float - ss) * 1_000_000))
-            dd = int(date_str[0:2])
-            mo = int(date_str[2:4])
-            yy = 2000 + int(date_str[4:6])
-            ts = datetime(yy, mo, dd, hh, mm, ss, micros, tzinfo=UTC)
-        except ValueError:
-            continue
-
-        lat = _nmea_coord_to_decimal(parts[3], parts[4])
-        lon = _nmea_coord_to_decimal(parts[5], parts[6])
-        if lat is None or lon is None:
-            continue
-
-        speed_kmh: float | None = None
-        if parts[7]:
-            try:
-                speed_kmh = float(parts[7]) * 1.852
-            except ValueError:
-                pass
-
-        heading_deg: float | None = None
-        if parts[8]:
-            try:
-                heading_deg = float(parts[8]) % 360.0
-            except ValueError:
-                pass
-
-        raw_points.append(
-            GpsPoint(
-                timestamp_utc=ts,
-                lat=lat,
-                lon=lon,
-                speed_kmh=speed_kmh,
-                heading_deg=heading_deg,
-            )
-        )
-
-    return _derive_kinematics(raw_points)
-
-
 _GPMF_TYPE_FORMATS: dict[int, tuple[str, int]] = {
     ord("b"): ("b", 1),
     ord("B"): ("B", 1),
@@ -287,11 +230,7 @@ def parse_gpmf_payload(blob: bytes) -> list[GpsPoint]:
             data_end = min(end, data_start + payload_len)
 
             if val_type == 0:
-                if fourcc == b"STRM":
-                    # Cada STRM tiene su propio contexto de escala/tiempo
-                    walk(buf, data_start, data_end)
-                else:
-                    walk(buf, data_start, data_end)
+                walk(buf, data_start, data_end)
             elif fourcc == b"GPSU" and payload_len >= 13:
                 raw_ts = buf[data_start:data_end].decode("ascii", errors="ignore").strip("\x00 ")
                 m = re.match(r"(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2}(?:\.\d+)?)", raw_ts)
@@ -446,7 +385,7 @@ def compute_gps_quality(
     offset_seconds: float = 0.0,
     max_gap_seconds: float = 10.0,
 ) -> dict[str, float]:
-    """Calcula % de cobertura GPS sobre el video y el corte de señal más largo en segundos."""
+    """Calcula % de cobertura GPS exacta e intersección de huecos dentro de [win_start, win_end]."""
     if not points or video_start_utc is None or duration_seconds <= 0:
         return {
             "gps_coverage_pct": 0.0,
@@ -458,44 +397,52 @@ def compute_gps_quality(
     win_end = win_start + duration_seconds
     timestamps = [p.timestamp_utc.timestamp() for p in points]
 
-    if timestamps[-1] < win_start or timestamps[0] > win_end:
+    if timestamps[-1] <= win_start or timestamps[0] >= win_end:
         return {
             "gps_coverage_pct": 0.0,
             "max_gps_gap_seconds": round(duration_seconds, 2),
             "gps_time_offset_seconds": round(offset_seconds, 3),
         }
 
-    # Calculamos intervalos cubiertos sin huecos > max_gap_seconds dentro de [win_start, win_end].
-    in_window = [
-        t for t in timestamps if win_start - max_gap_seconds <= t <= win_end + max_gap_seconds
-    ]
-    if not in_window:
+    # Construimos intervalos cubiertos dentro de [win_start, win_end] (huecos > max_gap no cubren)
+    covered_intervals: list[tuple[float, float]] = []
+    for i in range(1, len(timestamps)):
+        t_left = timestamps[i - 1]
+        t_right = timestamps[i]
+        if t_right - t_left > max_gap_seconds:
+            continue
+        inter_a = max(win_start, t_left)
+        inter_b = min(win_end, t_right)
+        if inter_b > inter_a:
+            if covered_intervals and inter_a <= covered_intervals[-1][1] + 1e-6:
+                prev_a, prev_b = covered_intervals[-1]
+                covered_intervals[-1] = (prev_a, max(prev_b, inter_b))
+            else:
+                covered_intervals.append((inter_a, inter_b))
+
+    if not covered_intervals:
         return {
             "gps_coverage_pct": 0.0,
             "max_gps_gap_seconds": round(duration_seconds, 2),
             "gps_time_offset_seconds": round(offset_seconds, 3),
         }
 
-    # Agregamos nodos interiores clamped a [win_start, win_end]
-    clamped = [min(win_end, max(win_start, t)) for t in in_window]
-    covered = 0.0
-    max_gap = max(0.0, clamped[0] - win_start)
+    covered = sum(b - a for a, b in covered_intervals)
+    max_gap = max(0.0, covered_intervals[0][0] - win_start)
+    for i in range(1, len(covered_intervals)):
+        max_gap = max(max_gap, covered_intervals[i][0] - covered_intervals[i - 1][1])
+    max_gap = max(max_gap, win_end - covered_intervals[-1][1])
 
-    for i in range(1, len(clamped)):
-        seg = clamped[i] - clamped[i - 1]
-        if seg <= max_gap_seconds:
-            covered += seg
-        else:
-            max_gap = max(max_gap, seg)
-
-    tail_gap = max(0.0, win_end - clamped[-1])
-    max_gap = max(max_gap, tail_gap)
-
-    # Consideramos también huecos internos reales cuando el intervalo excede 2 s (1 Hz nominal)
-    for i in range(1, len(clamped)):
-        raw_seg = in_window[i] - in_window[i - 1]
-        if raw_seg > 2.0:
-            max_gap = max(max_gap, raw_seg)
+    # Si todos los huecos grandes quedaron sin cubrir, inspeccionamos también huecos > 2 s internos.
+    for i in range(1, len(timestamps)):
+        t_left = max(win_start, timestamps[i - 1])
+        t_right = min(win_end, timestamps[i])
+        if (
+            t_right > t_left
+            and (t_right - t_left) > 2.0
+            and (timestamps[i] - timestamps[i - 1]) > 2.0
+        ):
+            max_gap = max(max_gap, t_right - t_left)
 
     coverage_pct = min(100.0, max(0.0, (covered / duration_seconds) * 100.0))
     return {
@@ -503,6 +450,173 @@ def compute_gps_quality(
         "max_gps_gap_seconds": round(max_gap, 2),
         "gps_time_offset_seconds": round(offset_seconds, 3),
     }
+
+
+def _iso_utc(dt: datetime) -> str:
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def assess_gps_sync(
+    points: list[GpsPoint],
+    video_recorded_at: datetime | None,
+    duration_seconds: float,
+    *,
+    offset_seconds: float = 0.0,
+    chapter_offset_seconds: float = 0.0,
+    max_gap_seconds: float = 10.0,
+) -> GpsSyncAssessment:
+    """Evalúa coincidencia horaria entre video y GPX y calcula desfase sugerido/advertencias."""
+    if not points:
+        vid_start_iso = _iso_utc(video_recorded_at) if video_recorded_at else None
+        vid_end_iso = (
+            _iso_utc(video_recorded_at + timedelta(seconds=max(0.0, duration_seconds)))
+            if video_recorded_at
+            else None
+        )
+        return GpsSyncAssessment(
+            effective_video_start_utc=video_recorded_at,
+            sync_status="no_gps",
+            warning=None,
+            video_start_iso=vid_start_iso,
+            video_end_iso=vid_end_iso,
+            gpx_start_iso=None,
+            gpx_end_iso=None,
+            suggested_offset_seconds=None,
+            gps_coverage_pct=0.0,
+            max_gps_gap_seconds=round(max(0.0, duration_seconds), 2),
+            anchored_without_video_clock=False,
+        )
+
+    gpx_start = points[0].timestamp_utc
+    gpx_end = points[-1].timestamp_utc
+    gpx_start_iso = _iso_utc(gpx_start)
+    gpx_end_iso = _iso_utc(gpx_end)
+    safe_duration = max(0.0, duration_seconds)
+
+    if video_recorded_at is not None:
+        vid_base = (
+            video_recorded_at.astimezone(UTC)
+            if video_recorded_at.tzinfo
+            else video_recorded_at.replace(tzinfo=UTC)
+        )
+        vid_start = vid_base + timedelta(seconds=offset_seconds)
+        vid_end = vid_start + timedelta(seconds=safe_duration)
+        quality = compute_gps_quality(
+            points,
+            vid_base,
+            safe_duration,
+            offset_seconds=offset_seconds,
+            max_gap_seconds=max_gap_seconds,
+        )
+        suggested_offset = round((gpx_start - vid_base).total_seconds(), 1)
+        has_overlap = (
+            min(vid_end, gpx_end) > max(vid_start, gpx_start)
+            and quality["gps_coverage_pct"] > 0.0
+        )
+
+        if not has_overlap:
+            return GpsSyncAssessment(
+                effective_video_start_utc=None,
+                sync_status="no_overlap",
+                warning="El GPX no coincide con el horario del video",
+                video_start_iso=_iso_utc(vid_start),
+                video_end_iso=_iso_utc(vid_end),
+                gpx_start_iso=gpx_start_iso,
+                gpx_end_iso=gpx_end_iso,
+                suggested_offset_seconds=suggested_offset,
+                gps_coverage_pct=0.0,
+                max_gps_gap_seconds=round(safe_duration, 2),
+                anchored_without_video_clock=False,
+            )
+
+        if (
+            quality["gps_coverage_pct"] < 95.0
+            or gpx_start > vid_start + timedelta(seconds=2)
+            or gpx_end < vid_end - timedelta(seconds=2)
+        ):
+            return GpsSyncAssessment(
+                effective_video_start_utc=vid_base,
+                sync_status="partial_overlap",
+                warning=(
+                    f"Solapamiento parcial entre el video y el GPX "
+                    f"({quality['gps_coverage_pct']:.1f}% cubierto)."
+                ),
+                video_start_iso=_iso_utc(vid_start),
+                video_end_iso=_iso_utc(vid_end),
+                gpx_start_iso=gpx_start_iso,
+                gpx_end_iso=gpx_end_iso,
+                suggested_offset_seconds=suggested_offset,
+                gps_coverage_pct=quality["gps_coverage_pct"],
+                max_gps_gap_seconds=quality["max_gps_gap_seconds"],
+                anchored_without_video_clock=False,
+            )
+
+        return GpsSyncAssessment(
+            effective_video_start_utc=vid_base,
+            sync_status="aligned",
+            warning=None,
+            video_start_iso=_iso_utc(vid_start),
+            video_end_iso=_iso_utc(vid_end),
+            gpx_start_iso=gpx_start_iso,
+            gpx_end_iso=gpx_end_iso,
+            suggested_offset_seconds=suggested_offset,
+            gps_coverage_pct=quality["gps_coverage_pct"],
+            max_gps_gap_seconds=quality["max_gps_gap_seconds"],
+            anchored_without_video_clock=False,
+        )
+
+    # Video sin fecha embebida: alineamos t=0 con el inicio del GPX + capítulos previos
+    anchored_base = gpx_start + timedelta(seconds=max(0.0, chapter_offset_seconds))
+    vid_start = anchored_base + timedelta(seconds=offset_seconds)
+    vid_end = vid_start + timedelta(seconds=safe_duration)
+    quality = compute_gps_quality(
+        points,
+        anchored_base,
+        safe_duration,
+        offset_seconds=offset_seconds,
+        max_gap_seconds=max_gap_seconds,
+    )
+    has_overlap = (
+        min(vid_end, gpx_end) > max(vid_start, gpx_start)
+        and quality["gps_coverage_pct"] > 0.0
+    )
+    if not has_overlap:
+        return GpsSyncAssessment(
+            effective_video_start_utc=None,
+            sync_status="no_overlap",
+            warning="El GPX no coincide con el horario del video",
+            video_start_iso=_iso_utc(vid_start),
+            video_end_iso=_iso_utc(vid_end),
+            gpx_start_iso=gpx_start_iso,
+            gpx_end_iso=gpx_end_iso,
+            suggested_offset_seconds=0.0,
+            gps_coverage_pct=0.0,
+            max_gps_gap_seconds=round(safe_duration, 2),
+            anchored_without_video_clock=False,
+        )
+
+    partial_suffix = (
+        f" Cobertura parcial: {quality['gps_coverage_pct']:.1f}%."
+        if quality["gps_coverage_pct"] < 95.0
+        else ""
+    )
+    return GpsSyncAssessment(
+        effective_video_start_utc=anchored_base,
+        sync_status="anchored_no_video_timestamp",
+        warning=(
+            "El video no tiene fecha de grabación embebida (creation_time); "
+            "se alineó t=0 con el inicio del GPX + desfase aplicado (confianza espacial C)."
+            + partial_suffix
+        ),
+        video_start_iso=_iso_utc(vid_start),
+        video_end_iso=_iso_utc(vid_end),
+        gpx_start_iso=gpx_start_iso,
+        gpx_end_iso=gpx_end_iso,
+        suggested_offset_seconds=0.0,
+        gps_coverage_pct=quality["gps_coverage_pct"],
+        max_gps_gap_seconds=quality["max_gps_gap_seconds"],
+        anchored_without_video_clock=True,
+    )
 
 
 def build_linestring_wkt(points: list[GpsPoint]) -> str | None:
@@ -523,8 +637,7 @@ def filter_points_for_window(
         return points
     t0 = start_utc.timestamp() + offset_seconds - 2.0
     t1 = start_utc.timestamp() + offset_seconds + duration_seconds + 2.0
-    subset = [p for p in points if t0 <= p.timestamp_utc.timestamp() <= t1]
-    return subset
+    return [p for p in points if t0 <= p.timestamp_utc.timestamp() <= t1]
 
 
 def estimate_chainage_km(
@@ -542,10 +655,17 @@ def estimate_chainage_km(
     return round(km_from + delta_km, 3)
 
 
-def compute_position_confidence(has_gps: bool, gap_seconds: float | None) -> str:
+def compute_position_confidence(
+    has_gps: bool,
+    gap_seconds: float | None,
+    *,
+    anchored_without_video_clock: bool = False,
+) -> str:
     """En Etapa 1 la confianza espacial nunca es 'A' (solo B, C o none)."""
     if not has_gps:
         return "none"
+    if anchored_without_video_clock:
+        return "C"
     if gap_seconds is not None and gap_seconds <= 2.5:
         return "B"
     return "C"
@@ -563,7 +683,6 @@ def distance_along_track_meters(
     start_ts = start_utc.timestamp()
     target_ts = target_pos.timestamp_utc.timestamp()
 
-    # Buscamos posición interpolada en start_utc para tener origen consistente entre tramos
     start_interp = interpolate_position(points, start_utc, max_gap_seconds=3600.0)
     prev_lat = start_interp.lat if start_interp else points[0].lat
     prev_lon = start_interp.lon if start_interp else points[0].lon

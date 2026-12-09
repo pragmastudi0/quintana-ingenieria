@@ -19,6 +19,7 @@ export const PROCESSING_STATUS_LABELS: Record<string, string> = {
   revision_pendiente: "Revisión pendiente",
   finalizado: "Finalizado",
   error_recuperable: "Error recuperable",
+  error_no_recuperable: "Error no recuperable",
   cancelado: "Cancelado",
   paso_no_implementado: "Paso no implementado todavía",
 };

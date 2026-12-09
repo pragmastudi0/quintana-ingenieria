@@ -6,17 +6,32 @@ import {
   SIMULATED_RESULT_BANNER,
 } from "@/lib/domain";
 
+export interface SegmentQualityStats {
+  extracted?: number;
+  discarded_blur?: number;
+  discarded_exposure?: number;
+  discarded_stopped?: number;
+}
+
 export interface GpsQualitySummary {
   gps_source?: string;
   sampling_mode?: string;
   gps_coverage_pct?: number;
   max_gps_gap_seconds?: number;
   gps_time_offset_seconds?: number;
+  gps_sync_status?: string;
+  gps_warning?: string | null;
+  video_time_range?: { start?: string | null; end?: string | null };
+  gpx_time_range?: { start?: string | null; end?: string | null };
+  suggested_offset_seconds?: number | null;
   frames_extracted?: number;
   frames_discarded?: number;
   discarded_blur?: number;
   discarded_exposure?: number;
   discarded_stopped?: number;
+  local_frames_bytes?: number;
+  uploaded_evidence_bytes?: number;
+  segments?: Record<string, SegmentQualityStats>;
 }
 
 export interface ExistingRunRow {
@@ -102,10 +117,21 @@ const JOB_STATUS_LABELS: Record<string, string> = {
 
 const GPS_SOURCE_LABELS: Record<string, string> = {
   gpx: "GPX externo",
-  nmea: "NMEA externo",
   gpmf: "GPMF embebido",
   none: "Sin GPS (1 fotograma/s)",
 };
+
+function formatMegabytes(bytes: number | undefined): string {
+  const safe = bytes ?? 0;
+  return `${(safe / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatUtcRange(
+  range?: { start?: string | null; end?: string | null },
+): string | null {
+  if (!range?.start || !range?.end) return null;
+  return `${range.start} → ${range.end}`;
+}
 
 const JOB_TYPE_LABELS: Record<string, string> = {
   validate_video: "Validación y SHA-256",
@@ -195,6 +221,12 @@ export function ProcessingRunsPanel({
           const failedJobWithError = runJobs.find(
             (j) => j.status === "failed" && j.error_message,
           );
+          const isNonRecoverable = run.status === "error_no_recuperable";
+          const segmentEntries = Object.entries(quality?.segments ?? {}).sort(
+            (a, b) => Number(a[0]) - Number(b[0]),
+          );
+          const videoRangeLabel = formatUtcRange(quality?.video_time_range);
+          const gpxRangeLabel = formatUtcRange(quality?.gpx_time_range);
           const nextVersionValue =
             reprocessVersions[run.id] ?? suggestNextVersion(run.model_version);
           const historyOpen = expandedHistory[run.id] ?? true;
@@ -202,7 +234,7 @@ export function ProcessingRunsPanel({
           const statusBadgeClass =
             run.status === "paso_no_implementado"
               ? "bg-amber-100 text-amber-900 border border-amber-300"
-              : run.status === "error_recuperable"
+              : run.status === "error_recuperable" || isNonRecoverable
                 ? "bg-red-100 text-red-900 border border-red-300"
                 : "bg-[#0F3D4C] text-white";
 
@@ -272,10 +304,48 @@ export function ProcessingRunsPanel({
                 </div>
               </div>
 
-              {run.status === "error_recuperable" && failedJobWithError && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                  <strong>Motivo del error:</strong>{" "}
-                  {failedJobWithError.error_message}
+              {(run.status === "error_recuperable" || isNonRecoverable) &&
+                failedJobWithError && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                    <strong>
+                      {isNonRecoverable
+                        ? "Error no recuperable:"
+                        : "Motivo del error:"}
+                    </strong>{" "}
+                    {failedJobWithError.error_message}
+                  </div>
+                )}
+
+              {quality?.gps_warning && (
+                <div
+                  role="alert"
+                  className={`rounded-lg border px-3 py-2.5 text-xs ${
+                    quality.gps_sync_status === "no_overlap"
+                      ? "border-red-300 bg-red-50 text-red-900"
+                      : "border-amber-300 bg-amber-50 text-amber-950"
+                  }`}
+                >
+                  <p className="font-semibold">{quality.gps_warning}</p>
+                  <div className="mt-1 space-y-0.5 text-[11px]">
+                    {videoRangeLabel && (
+                      <p>
+                        <strong>Rango del video:</strong> {videoRangeLabel}
+                      </p>
+                    )}
+                    {gpxRangeLabel && (
+                      <p>
+                        <strong>Rango del GPX:</strong> {gpxRangeLabel}
+                      </p>
+                    )}
+                    {quality.suggested_offset_seconds !== null &&
+                      quality.suggested_offset_seconds !== undefined &&
+                      quality.gps_sync_status === "no_overlap" && (
+                        <p>
+                          <strong>Desfase sugerido para alinearlos:</strong>{" "}
+                          {quality.suggested_offset_seconds} s
+                        </p>
+                      )}
+                  </div>
                 </div>
               )}
 
@@ -324,7 +394,32 @@ export function ProcessingRunsPanel({
                       {quality.discarded_exposure ?? 0} exposición ·{" "}
                       {quality.discarded_stopped ?? 0} detenido
                     </div>
+                    <div className="sm:col-span-2 md:col-span-3">
+                      <span className="font-medium text-[#162328]">
+                        Espacio ocupado:
+                      </span>{" "}
+                      Caché local: {formatMegabytes(quality.local_frames_bytes)}{" "}
+                      · Bucket survey-frames:{" "}
+                      {formatMegabytes(quality.uploaded_evidence_bytes)}
+                    </div>
                   </div>
+                  {segmentEntries.length > 0 && (
+                    <div className="mt-2 border-t border-[#ECE8DF] pt-2 text-[11px] text-[#526066]">
+                      <span className="font-medium text-[#162328]">
+                        Fotogramas por tramo:
+                      </span>{" "}
+                      {segmentEntries
+                        .map(
+                          ([seg, st]) =>
+                            `T${seg}: ${st.extracted ?? 0} (desc. ${
+                              (st.discarded_blur ?? 0) +
+                              (st.discarded_exposure ?? 0) +
+                              (st.discarded_stopped ?? 0)
+                            })`,
+                        )
+                        .join(" · ")}
+                    </div>
+                  )}
                 </div>
               )}
 

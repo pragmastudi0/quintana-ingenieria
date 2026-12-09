@@ -37,9 +37,7 @@ export function NewSurveyForm({ orgId, orgName, routes }: NewSurveyFormProps) {
     () => new Date().toISOString().slice(0, 10),
   );
   const [cameraModel, setCameraModel] = useState(DEFAULT_CAMERA_MODEL);
-  const [gpsSource, setGpsSource] = useState<"gpx" | "gpmf" | "nmea" | "none">(
-    "gpx",
-  );
+  const [gpsSource, setGpsSource] = useState<"gpx" | "gpmf" | "none">("gpx");
   const [gpsOffsetSeconds, setGpsOffsetSeconds] = useState("0");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -348,13 +346,12 @@ export function NewSurveyForm({ orgId, orgName, routes }: NewSurveyFormProps) {
             id="gpsSource"
             value={gpsSource}
             onChange={(e) =>
-              setGpsSource(e.target.value as "gpx" | "gpmf" | "nmea" | "none")
+              setGpsSource(e.target.value as "gpx" | "gpmf" | "none")
             }
             className="mt-1 w-full rounded-lg border border-[#C9C4B8] bg-white px-3 py-2 text-sm focus:border-[#0F3D4C] focus:outline-none"
           >
             <option value="gpx">GPX paralelo (iPhone / principal)</option>
             <option value="gpmf">Telemetría GPMF (GoPro)</option>
-            <option value="nmea">Archivo NMEA</option>
             <option value="none">Sin GPS (muestreo 1 s)</option>
           </select>
         </div>

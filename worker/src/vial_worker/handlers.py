@@ -14,8 +14,8 @@ from vial_worker.config import WorkerSettings
 from vial_worker.gps import (
     GpsPoint,
     InterpolatedPosition,
+    assess_gps_sync,
     build_linestring_wkt,
-    compute_gps_quality,
     compute_position_confidence,
     distance_along_track_meters,
     estimate_chainage_km,
@@ -24,7 +24,6 @@ from vial_worker.gps import (
     haversine_meters,
     interpolate_position,
     parse_gpx,
-    parse_nmea,
 )
 from vial_worker.media import (
     extract_frames_at_timestamps,
@@ -41,10 +40,10 @@ from vial_worker.segments import build_time_segments
 from vial_worker.storage import (
     JobCancelledError,
     cleanup_video_cache,
+    download_and_cache_gps,
     download_and_hash_video,
-    download_storage_bytes,
+    save_local_frame,
     sha256_bytes,
-    upload_evidence_frame,
     wait_with_abort,
 )
 
@@ -84,38 +83,60 @@ def _resolve_video_start_utc(
     return None
 
 
+def _resolve_quality_thresholds(
+    settings: WorkerSettings,
+    quality_config: dict[str, Any] | None,
+) -> dict[str, float]:
+    cfg = quality_config or {}
+
+    def _num(key: str, default: float) -> float:
+        raw = cfg.get(key)
+        if raw is None or raw == "":
+            return default
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return default
+
+    return {
+        "min_blur_variance": max(0.0, _num("min_blur_variance", settings.min_blur_variance)),
+        "min_brightness_mean": max(0.0, _num("min_brightness_mean", settings.min_brightness_mean)),
+        "max_brightness_mean": min(
+            255.0, _num("max_brightness_mean", settings.max_brightness_mean)
+        ),
+        "max_overexposed_ratio": min(
+            1.0, max(0.0, _num("max_overexposed_ratio", settings.max_overexposed_ratio))
+        ),
+    }
+
+
 def _load_gps_points(
     *,
     survey: SurveyRecord,
     video: VideoRecord,
     video_path: Path,
+    run_id: str,
     settings: WorkerSettings,
-) -> tuple[list[GpsPoint], str]:
+) -> tuple[list[GpsPoint], str, bool]:
     service_key = settings.supabase_service_role_key.get_secret_value()
 
     if survey.external_gps_path:
-        raw_bytes = download_storage_bytes(
+        raw_bytes, cache_hit = download_and_cache_gps(
             supabase_url=settings.supabase_url,
             service_role_key=service_key,
-            bucket="survey-gps",
             storage_path=survey.external_gps_path,
+            run_id=run_id,
+            cache_dir=settings.worker_cache_dir,
+            bucket="survey-gps",
         )
-        lower_path = survey.external_gps_path.lower()
-        stripped_head = raw_bytes.lstrip()[:20].upper()
-        if lower_path.endswith((".nmea", ".txt")) and (
-            stripped_head.startswith(b"$GP") or stripped_head.startswith(b"$GN")
-        ):
-            return parse_nmea(raw_bytes), "nmea"
-        if stripped_head.startswith(b"$GP") or stripped_head.startswith(b"$GN"):
-            return parse_nmea(raw_bytes), "nmea"
-        return parse_gpx(raw_bytes), "gpx"
+        return parse_gpx(raw_bytes), "gpx", cache_hit
 
     if video.has_embedded_gps:
         gpmf_points = extract_gpmf_gps(video_path)
         if gpmf_points:
-            return gpmf_points, "gpmf"
+            return gpmf_points, "gpmf", False
 
-    return [], "none"
+    return [], "none", False
 
 
 def handle_validate_video(
@@ -198,6 +219,7 @@ def handle_validate_video(
     cache_label = "caché local" if cached.cache_hit else "descarga por streaming"
     rot_note = f", rot {probe.rotation_degrees}°" if probe.rotation_degrees else ""
     vfr_note = ", VFR" if probe.is_vfr else ""
+    clock_note = "" if probe.recorded_at else ", sin creation_time"
     queue.complete_job(
         job["id"],
         settings.worker_id,
@@ -205,7 +227,7 @@ def handle_validate_video(
         run_status="archivo_validado",
         event_message=(
             f"Archivo validado ({cache_label}, SHA-256 {sha256[:12]}…, "
-            f"{probe.codec} {probe.width}×{probe.height}{rot_note}{vfr_note}). "
+            f"{probe.codec} {probe.width}×{probe.height}{rot_note}{vfr_note}{clock_note}). "
             f"Dividido en {len(segments)} tramo(s)."
         ),
     )
@@ -217,7 +239,7 @@ def handle_extract_frames(
     settings: WorkerSettings,
     is_aborted: Callable[[], bool],
 ) -> None:
-    """Extrae fotogramas por PTS real respetando rotación, GPS e indicadores de calidad."""
+    """Extrae fotogramas por PTS real en caché local con validación horaria de GPX."""
     video = queue.get_video_record(job["video_id"])
     survey = queue.get_survey_record(video.survey_id)
     chapters = queue.list_survey_videos(video.survey_id)
@@ -250,42 +272,63 @@ def handle_extract_frames(
     if seg_end <= seg_start:
         seg_end = max(seg_start + 1.0, float(video.duration_seconds or seg_start + 1.0))
 
-    video_start_utc = _resolve_video_start_utc(video, chapters)
-    survey_start_utc = (
-        _resolve_video_start_utc(chapters[0], chapters) if chapters else video_start_utc
+    thresholds = _resolve_quality_thresholds(settings, survey.quality_config)
+    raw_video_start_utc = _resolve_video_start_utc(video, chapters)
+    raw_survey_start_utc = (
+        _resolve_video_start_utc(chapters[0], chapters) if chapters else raw_video_start_utc
     )
 
-    gps_points, gps_source_used = _load_gps_points(
+    gps_points, gps_source_used, _gps_cache_hit = _load_gps_points(
         survey=survey,
         video=video,
         video_path=cached.path,
+        run_id=run_id,
         settings=settings,
     )
     _check_aborted(is_aborted)
 
     duration_for_stats = float(video.duration_seconds or max(seg_end, 0.0))
-    gps_quality = compute_gps_quality(
+    sync = assess_gps_sync(
         gps_points,
-        video_start_utc,
+        raw_video_start_utc,
         duration_for_stats,
         offset_seconds=survey.gps_time_offset_seconds,
+        chapter_offset_seconds=video.time_offset_seconds,
         max_gap_seconds=settings.max_gps_gap_seconds,
     )
 
-    if seg_idx == 0 and gps_points:
-        chapter_points = filter_points_for_window(
-            gps_points,
-            video_start_utc,
-            duration_for_stats,
-            offset_seconds=survey.gps_time_offset_seconds,
-        )
-        queue.update_video_and_survey_track(
-            video.id,
-            survey.id,
-            video_track_wkt=build_linestring_wkt(chapter_points or gps_points),
-            survey_track_wkt=build_linestring_wkt(gps_points),
-            gps_source=gps_source_used,
-        )
+    if seg_idx == 0:
+        if sync.warning:
+            queue.log_event(
+                org_id=job["org_id"],
+                run_id=run_id,
+                job_id=job["id"],
+                from_status="procesando",
+                to_status="procesando",
+                message=sync.warning,
+                metadata={
+                    "gps_sync_status": sync.sync_status,
+                    "video_start": sync.video_start_iso,
+                    "video_end": sync.video_end_iso,
+                    "gpx_start": sync.gpx_start_iso,
+                    "gpx_end": sync.gpx_end_iso,
+                    "suggested_offset_seconds": sync.suggested_offset_seconds,
+                },
+            )
+        if gps_points and sync.effective_video_start_utc is not None:
+            chapter_points = filter_points_for_window(
+                gps_points,
+                sync.effective_video_start_utc,
+                duration_for_stats,
+                offset_seconds=survey.gps_time_offset_seconds,
+            )
+            queue.update_video_and_survey_track(
+                video.id,
+                survey.id,
+                video_track_wkt=build_linestring_wkt(chapter_points or gps_points),
+                survey_track_wkt=build_linestring_wkt(gps_points),
+                gps_source=gps_source_used,
+            )
 
     pts_list = probe_video_frame_timestamps(cached.path, seg_start, seg_end)
     _check_aborted(is_aborted)
@@ -295,7 +338,18 @@ def handle_extract_frames(
     discarded_exposure = 0
     candidates: list[_CandidateFrame] = []
 
-    has_gps_sync = bool(gps_points and video_start_utc is not None)
+    effective_start_utc = sync.effective_video_start_utc
+    has_gps_sync = bool(gps_points and effective_start_utc is not None)
+    track_origin = (
+        raw_survey_start_utc
+        if raw_survey_start_utc is not None
+        else (
+            gps_points[0].timestamp_utc
+            if (sync.anchored_without_video_clock and gps_points)
+            else effective_start_utc
+        )
+    )
+
     last_selected_pos: InterpolatedPosition | None = None
     last_time_sampled_pts: float | None = None
     last_stopped_counted_pts: float | None = None
@@ -303,8 +357,8 @@ def handle_extract_frames(
 
     for pts in pts_list:
         captured_at = (
-            video_start_utc + timedelta(seconds=pts + survey.gps_time_offset_seconds)
-            if video_start_utc is not None
+            effective_start_utc + timedelta(seconds=pts + survey.gps_time_offset_seconds)
+            if effective_start_utc is not None
             else None
         )
         pos = (
@@ -337,7 +391,6 @@ def handle_extract_frames(
                 )
                 >= settings.sample_distance_meters
             ):
-                track_origin = survey_start_utc or video_start_utc
                 cum_m = (
                     distance_along_track_meters(gps_points, track_origin, pos)
                     if track_origin is not None
@@ -373,7 +426,6 @@ def handle_extract_frames(
     candidate_by_pts = {round(c.pts_seconds, 4): c for c in candidates}
     target_pts = [c.pts_seconds for c in candidates]
     temp_extract_dir = Path(settings.worker_cache_dir) / f"extract_{run_id}_{seg_idx}"
-    service_key = settings.supabase_service_role_key.get_secret_value()
     accepted_rows: list[dict[str, Any]] = []
 
     try:
@@ -388,7 +440,6 @@ def handle_extract_frames(
         for file_item in extracted_files:
             _check_aborted(is_aborted)
 
-            # Emparejamos el PTS decodificado real al candidato correspondiente (tolerancia 25 ms).
             cand = candidate_by_pts.get(round(file_item.pts_seconds, 4))
             if cand is None and candidates:
                 nearest = min(
@@ -407,10 +458,10 @@ def handle_extract_frames(
 
             quality = evaluate_frame_quality(
                 bgr,
-                min_blur_variance=settings.min_blur_variance,
-                min_brightness=settings.min_brightness_mean,
-                max_brightness=settings.max_brightness_mean,
-                max_overexposed_ratio=settings.max_overexposed_ratio,
+                min_blur_variance=thresholds["min_blur_variance"],
+                min_brightness=thresholds["min_brightness_mean"],
+                max_brightness=thresholds["max_brightness_mean"],
+                max_overexposed_ratio=thresholds["max_overexposed_ratio"],
             )
             if quality.discard_reason == "exposure":
                 discarded_exposure += 1
@@ -438,12 +489,8 @@ def handle_extract_frames(
             frame_storage_path = (
                 f"{video.org_id}/{video.survey_id}/{run_id}/frame_{timestamp_ms:010d}.jpg"
             )
-            upload_evidence_frame(
-                supabase_url=settings.supabase_url,
-                service_role_key=service_key,
-                storage_path=frame_storage_path,
-                jpeg_bytes=jpeg_bytes,
-            )
+            # Fotogramas en caché local; solo los de evidencia suben a Storage en Hito 1.4+
+            save_local_frame(settings.worker_cache_dir, run_id, timestamp_ms, jpeg_bytes)
 
             img_h, img_w = bgr.shape[:2]
             chainage_km = (
@@ -459,6 +506,7 @@ def handle_extract_frames(
             pos_conf = compute_position_confidence(
                 cand.pos is not None,
                 cand.pos.gap_seconds if cand.pos is not None else None,
+                anchored_without_video_clock=sync.anchored_without_video_clock,
             )
 
             accepted_rows.append(
@@ -474,6 +522,8 @@ def handle_extract_frames(
                     "sha256": frame_sha256,
                     "width": int(img_w),
                     "height": int(img_h),
+                    "file_size_bytes": len(jpeg_bytes),
+                    "is_uploaded_evidence": False,
                     "lon": cand.pos.lon if cand.pos is not None else None,
                     "lat": cand.pos.lat if cand.pos is not None else None,
                     "speed_kmh": cand.pos.speed_kmh if cand.pos is not None else None,
@@ -502,9 +552,15 @@ def handle_extract_frames(
     run_gps_meta = {
         "gps_source": resolved_gps_source,
         "sampling_mode": sampling_mode,
-        "gps_coverage_pct": gps_quality["gps_coverage_pct"],
-        "max_gps_gap_seconds": gps_quality["max_gps_gap_seconds"],
-        "gps_time_offset_seconds": gps_quality["gps_time_offset_seconds"],
+        "gps_coverage_pct": sync.gps_coverage_pct,
+        "max_gps_gap_seconds": sync.max_gps_gap_seconds,
+        "gps_time_offset_seconds": round(survey.gps_time_offset_seconds, 3),
+        "gps_sync_status": sync.sync_status,
+        "gps_warning": sync.warning,
+        "video_time_range": {"start": sync.video_start_iso, "end": sync.video_end_iso},
+        "gpx_time_range": {"start": sync.gpx_start_iso, "end": sync.gpx_end_iso},
+        "suggested_offset_seconds": sync.suggested_offset_seconds,
+        "thresholds_used": thresholds,
     }
     queue.record_segment_quality_summary(run_id, seg_idx, segment_stats, run_gps_meta)
 
@@ -528,9 +584,9 @@ def handle_extract_frames(
         next_jobs=next_jobs,
         run_status="procesando",
         event_message=(
-            f"Tramo {seg_idx}: {inserted} fotograma(s) guardado(s) "
-            f"(descartes: movidos={discarded_blur}, exposición={discarded_exposure}, "
-            f"detenido={discarded_stopped})."
+            f"Tramo {seg_idx}: {inserted} fotograma(s) en caché local "
+            f"(modo={sampling_mode}, descartes: movidos={discarded_blur}, "
+            f"exposición={discarded_exposure}, detenido={discarded_stopped})."
         ),
     )
 
@@ -541,7 +597,7 @@ def handle_detect_defects(
     settings: WorkerSettings,
     is_aborted: Callable[[], bool],
 ) -> None:
-    """Stub hasta Hito 1.4: registra 'Paso no implementado todavía' y limpia caché."""
+    """Stub hasta Hito 1.4: registra 'Paso no implementado todavía' y limpia video/GPX pesados."""
     _check_aborted(is_aborted)
     if not wait_with_abort(settings.simulate_step_delay_seconds, is_aborted):
         raise JobCancelledError("Trabajo interrumpido durante detección")
@@ -562,6 +618,8 @@ def handle_detect_defects(
             settings.worker_cache_dir,
             sha256=video.sha256,
             video_id=str(video.id),
+            run_id=run_id,
+            remove_local_frames=False,
         )
 
 

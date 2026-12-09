@@ -1,6 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProcessingRunsPanel } from "@/components/ProcessingRunsPanel";
+
+afterEach(() => {
+  cleanup();
+});
 
 describe("ProcessingRunsPanel", () => {
   it("renders status labels, simulated disclaimer, error reason, actions, and history", () => {
@@ -203,5 +207,111 @@ describe("ProcessingRunsPanel", () => {
     expect(screen.getByText(/3\.5 s/)).toBeInTheDocument();
     expect(screen.getByText(/-1\.5 s/)).toBeInTheDocument();
     expect(screen.getByText(/2 movidos · 1 exposición · 2 detenido/)).toBeInTheDocument();
+  });
+
+  it("renders GPX out-of-range warning with ranges/offset and non-recoverable error without retry", () => {
+    render(
+      <ProcessingRunsPanel
+        runs={[
+          {
+            id: "run-gpx-mismatch",
+            video_id: "vid-1",
+            pipeline_version: "1.0",
+            model_name: "mock",
+            model_version: "0.1.0",
+            is_simulated: true,
+            license_status: "simulated",
+            status: "paso_no_implementado",
+            frames_extracted: 12,
+            frames_discarded: 0,
+            quality_summary: {
+              gps_source: "gpx",
+              gps_sync_status: "no_overlap",
+              gps_warning: "El GPX no coincide con el horario del video",
+              video_time_range: {
+                start: "2026-12-09T12:00:00Z",
+                end: "2026-12-09T12:05:00Z",
+              },
+              gpx_time_range: {
+                start: "2025-05-27T17:00:25Z",
+                end: "2025-05-27T17:08:26Z",
+              },
+              suggested_offset_seconds: -48452375,
+              gps_coverage_pct: 0,
+              max_gps_gap_seconds: 300,
+              gps_time_offset_seconds: 0,
+              frames_extracted: 12,
+              local_frames_bytes: 3145728,
+              uploaded_evidence_bytes: 0,
+              segments: {
+                "0": { extracted: 12, discarded_blur: 0, discarded_exposure: 0, discarded_stopped: 0 },
+              },
+            },
+            started_at: null,
+            completed_at: "2026-12-09T12:05:00Z",
+            created_at: "2026-12-09T12:00:00Z",
+          },
+          {
+            id: "run-404",
+            video_id: "vid-1",
+            pipeline_version: "1.0",
+            model_name: "mock",
+            model_version: "0.2.0",
+            is_simulated: true,
+            license_status: "simulated",
+            status: "error_no_recuperable",
+            started_at: null,
+            completed_at: "2026-12-09T12:06:00Z",
+            created_at: "2026-12-09T12:05:00Z",
+          },
+        ]}
+        jobs={[
+          {
+            id: "job-404",
+            run_id: "run-404",
+            video_id: "vid-1",
+            job_type: "validate_video",
+            segment_index: 0,
+            segment_start_seconds: 0,
+            segment_end_seconds: 120,
+            status: "failed",
+            attempts: 1,
+            max_attempts: 3,
+            progress_pct: 0,
+            error_message: "Archivo de video inexistente en Storage: HTTP 404",
+            locked_by: null,
+          },
+        ]}
+        events={[]}
+        videos={[
+          {
+            id: "vid-1",
+            chapterIndex: 1,
+            filename: "RP3404.mp4",
+            sha256: "abcdef1234567890",
+          },
+        ]}
+        busyRunId={null}
+        onCancelRun={vi.fn()}
+        onRetryRun={vi.fn()}
+        onReprocessVideo={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText("El GPX no coincide con el horario del video"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/2026-12-09T12:00:00Z/)).toBeInTheDocument();
+    expect(screen.getByText(/2025-05-27T17:00:25Z/)).toBeInTheDocument();
+    expect(screen.getByText(/-48452375 s/)).toBeInTheDocument();
+    expect(screen.getByText(/Caché local: 3\.00 MB/)).toBeInTheDocument();
+    expect(screen.getByText(/T0: 12/)).toBeInTheDocument();
+    expect(screen.getByText("Error no recuperable")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Archivo de video inexistente en Storage: HTTP 404/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reintentar" }),
+    ).not.toBeInTheDocument();
   });
 });

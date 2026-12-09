@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -13,6 +14,10 @@ class JobCancelledError(Exception):
     """Se lanza cuando la corrida fue cancelada o el arrendamiento se perdió."""
 
 
+class NonRecoverableStorageError(Exception):
+    """Error definitivo en Storage (p. ej. archivo inexistente HTTP 400/404)."""
+
+
 @dataclass(frozen=True)
 class CachedVideo:
     path: Path
@@ -23,6 +28,10 @@ class CachedVideo:
 
 def _cache_file_path(cache_dir: Path, sha256: str) -> Path:
     return cache_dir / f"{sha256}.video"
+
+
+def _gps_cache_file_path(cache_dir: Path, run_id: str) -> Path:
+    return cache_dir / f"{run_id}.gpx"
 
 
 def _part_file_path(cache_dir: Path, video_id: str, worker_id: str) -> Path:
@@ -53,7 +62,7 @@ def download_and_hash_video(
     """Descarga por streaming calculando SHA-256 sin cargar el video en memoria.
 
     Si existe en caché local con el `expected_sha256`, reutiliza el archivo sin
-    volver a consumir tráfico de salida.
+    volver a consumir tráfico de salida. Ante 400/404 falla sin reintentar.
     """
     cache_root = Path(cache_dir)
     cache_root.mkdir(parents=True, exist_ok=True)
@@ -82,6 +91,11 @@ def download_and_hash_video(
 
     try:
         with http_client.stream("GET", url, headers=headers) as response:
+            if response.status_code in (400, 404):
+                raise NonRecoverableStorageError(
+                    f"Archivo de video inexistente en Storage ({bucket}/{storage_path}): "
+                    f"HTTP {response.status_code}"
+                )
             response.raise_for_status()
             with part_path.open("wb") as fh:
                 for chunk in response.iter_bytes(chunk_size=chunk_size_bytes):
@@ -120,13 +134,89 @@ def download_and_hash_video(
             http_client.close()
 
 
+def download_storage_bytes(
+    *,
+    supabase_url: str,
+    service_role_key: str,
+    bucket: str,
+    storage_path: str,
+    client: httpx.Client | None = None,
+) -> bytes:
+    """Descarga un archivo pequeño desde un bucket privado; 400/404 no es recuperable."""
+    url = build_storage_download_url(supabase_url, bucket, storage_path)
+    headers = {
+        "Authorization": f"Bearer {service_role_key}",
+        "apikey": service_role_key,
+    }
+    own_client = client is None
+    http_client = client or httpx.Client(timeout=httpx.Timeout(20.0, read=60.0))
+    try:
+        response = http_client.get(url, headers=headers)
+        if response.status_code in (400, 404):
+            raise NonRecoverableStorageError(
+                f"Archivo inexistente en Storage ({bucket}/{storage_path}): "
+                f"HTTP {response.status_code}"
+            )
+        response.raise_for_status()
+        return response.content
+    finally:
+        if own_client:
+            http_client.close()
+
+
+def download_and_cache_gps(
+    *,
+    supabase_url: str,
+    service_role_key: str,
+    storage_path: str,
+    run_id: str,
+    cache_dir: str | Path,
+    bucket: str = "survey-gps",
+    client: httpx.Client | None = None,
+) -> tuple[bytes, bool]:
+    """Descarga el archivo GPX una sola vez por corrida y lo reutiliza entre tramos."""
+    cache_root = Path(cache_dir)
+    cache_root.mkdir(parents=True, exist_ok=True)
+    cached_gps = _gps_cache_file_path(cache_root, run_id)
+    if cached_gps.is_file() and cached_gps.stat().st_size > 0:
+        return cached_gps.read_bytes(), True
+
+    data = download_storage_bytes(
+        supabase_url=supabase_url,
+        service_role_key=service_role_key,
+        bucket=bucket,
+        storage_path=storage_path,
+        client=client,
+    )
+    tmp_gps = cache_root / f"{run_id}.gpx.part"
+    tmp_gps.write_bytes(data)
+    tmp_gps.replace(cached_gps)
+    return data, False
+
+
+def save_local_frame(
+    cache_dir: str | Path,
+    run_id: str,
+    timestamp_ms: int,
+    jpeg_bytes: bytes,
+) -> Path:
+    """Guarda un fotograma extraído únicamente en caché local del worker."""
+    frame_dir = Path(cache_dir) / "frames" / run_id
+    frame_dir.mkdir(parents=True, exist_ok=True)
+    frame_path = frame_dir / f"frame_{timestamp_ms:010d}.jpg"
+    frame_path.write_bytes(jpeg_bytes)
+    return frame_path
+
+
 def cleanup_video_cache(
     cache_dir: str | Path,
     *,
     sha256: str | None = None,
     video_id: str | None = None,
+    run_id: str | None = None,
+    remove_local_frames: bool = False,
 ) -> int:
-    """Elimina archivos cacheados y temporales `.part` al terminar o cancelar."""
+    """Elimina video cacheado, GPX de la corrida y temporales `.part` al terminar o cancelar."""
     cache_root = Path(cache_dir)
     if not cache_root.exists():
         return 0
@@ -142,6 +232,21 @@ def cleanup_video_cache(
         for part in cache_root.glob(f"{video_id}.*.part"):
             part.unlink(missing_ok=True)
             removed += 1
+
+    if run_id:
+        gpx_targets = (
+            _gps_cache_file_path(cache_root, run_id),
+            cache_root / f"{run_id}.gpx.part",
+        )
+        for gpx_file in gpx_targets:
+            if gpx_file.exists():
+                gpx_file.unlink(missing_ok=True)
+                removed += 1
+        if remove_local_frames:
+            frame_dir = cache_root / "frames" / run_id
+            if frame_dir.exists():
+                shutil.rmtree(frame_dir, ignore_errors=True)
+                removed += 1
 
     return removed
 
@@ -163,31 +268,6 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def download_storage_bytes(
-    *,
-    supabase_url: str,
-    service_role_key: str,
-    bucket: str,
-    storage_path: str,
-    client: httpx.Client | None = None,
-) -> bytes:
-    """Descarga un archivo pequeño (GPX/NMEA/evidencia) desde un bucket privado."""
-    url = build_storage_download_url(supabase_url, bucket, storage_path)
-    headers = {
-        "Authorization": f"Bearer {service_role_key}",
-        "apikey": service_role_key,
-    }
-    own_client = client is None
-    http_client = client or httpx.Client(timeout=httpx.Timeout(20.0, read=60.0))
-    try:
-        response = http_client.get(url, headers=headers)
-        response.raise_for_status()
-        return response.content
-    finally:
-        if own_client:
-            http_client.close()
-
-
 def upload_evidence_frame(
     *,
     supabase_url: str,
@@ -197,7 +277,7 @@ def upload_evidence_frame(
     bucket: str = "survey-frames",
     client: httpx.Client | None = None,
 ) -> str:
-    """Sube un fotograma de evidencia JPEG al bucket privado usando service_role."""
+    """Sube únicamente fotogramas con evidencia (Hito 1.4+) usando service_role."""
     clean_base = supabase_url.rstrip("/")
     clean_path = storage_path.lstrip("/")
     url = f"{clean_base}/storage/v1/object/{bucket}/{clean_path}"
@@ -211,6 +291,11 @@ def upload_evidence_frame(
     http_client = client or httpx.Client(timeout=httpx.Timeout(20.0, read=60.0))
     try:
         response = http_client.post(url, headers=headers, content=jpeg_bytes)
+        if response.status_code in (400, 404):
+            raise NonRecoverableStorageError(
+                f"Bucket o ruta inválida en Storage ({bucket}/{clean_path}): "
+                f"HTTP {response.status_code}"
+            )
         response.raise_for_status()
         return clean_path
     finally:

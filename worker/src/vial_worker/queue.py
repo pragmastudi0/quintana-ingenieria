@@ -51,6 +51,7 @@ class SurveyRecord:
     gps_source: str
     external_gps_path: str | None
     gps_time_offset_seconds: float
+    quality_config: dict[str, Any]
 
 
 class QueueClient:
@@ -140,12 +141,13 @@ class QueueClient:
         worker_id: str,
         error_message: str,
         base_backoff_seconds: int = 30,
+        non_recoverable: bool = False,
     ) -> dict[str, Any]:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "select * from public.fail_job(%s::uuid, %s, %s, %s)",
-                    (str(job_id), worker_id, error_message, base_backoff_seconds),
+                    "select * from public.fail_job(%s::uuid, %s, %s, %s, %s)",
+                    (str(job_id), worker_id, error_message, base_backoff_seconds, non_recoverable),
                 )
                 row = cur.fetchone()
             conn.commit()
@@ -221,7 +223,8 @@ class QueueClient:
                     """
                     select
                       id, org_id, km_from::float, km_to::float, direction,
-                      gps_source, external_gps_path, gps_time_offset_seconds::float
+                      gps_source, external_gps_path, gps_time_offset_seconds::float,
+                      quality_config
                     from public.surveys
                     where id = %s::uuid
                     """,
@@ -239,6 +242,7 @@ class QueueClient:
                 gps_source=row["gps_source"],
                 external_gps_path=row["external_gps_path"],
                 gps_time_offset_seconds=float(row["gps_time_offset_seconds"] or 0.0),
+                quality_config=dict(row["quality_config"] or {}),
             )
 
     def record_video_sha256(self, video_id: UUID | str, sha256: str) -> str:
@@ -365,6 +369,7 @@ class QueueClient:
                           org_id, survey_id, video_id, run_id,
                           frame_index, timestamp_ms, survey_timestamp_ms,
                           storage_path, sha256, width, height,
+                          file_size_bytes, is_uploaded_evidence,
                           geom, speed_kmh, heading_deg, chainage_km,
                           chainage_is_estimated, position_confidence,
                           blur_score, brightness_mean, captured_at
@@ -373,6 +378,7 @@ class QueueClient:
                           %s::uuid, %s::uuid, %s::uuid, %s::uuid,
                           %s, %s, %s,
                           %s, %s, %s, %s,
+                          %s, %s,
                           case
                             when %s::double precision is not null
                               and %s::double precision is not null
@@ -397,6 +403,8 @@ class QueueClient:
                             f["sha256"],
                             f["width"],
                             f["height"],
+                            f.get("file_size_bytes"),
+                            bool(f.get("is_uploaded_evidence", False)),
                             f["lon"],
                             f["lat"],
                             f["lon"],
@@ -453,7 +461,14 @@ class QueueClient:
 
                 cur.execute(
                     """
-                    select count(*)::int as total
+                    select
+                      count(*)::int as total,
+                      coalesce(
+                        sum(file_size_bytes) filter (where not is_uploaded_evidence), 0
+                      )::bigint as local_bytes,
+                      coalesce(
+                        sum(file_size_bytes) filter (where is_uploaded_evidence), 0
+                      )::bigint as uploaded_bytes
                     from public.video_frames
                     where run_id = %s::uuid
                     """,
@@ -461,6 +476,8 @@ class QueueClient:
                 )
                 count_row = cur.fetchone()
                 frames_extracted = int(count_row["total"]) if count_row else 0
+                local_frames_bytes = int(count_row["local_bytes"]) if count_row else 0
+                uploaded_evidence_bytes = int(count_row["uploaded_bytes"]) if count_row else 0
 
                 updated_summary = {
                     **summary,
@@ -470,6 +487,8 @@ class QueueClient:
                     "discarded_blur": discarded_blur,
                     "discarded_exposure": discarded_exposure,
                     "discarded_stopped": discarded_stopped,
+                    "local_frames_bytes": local_frames_bytes,
+                    "uploaded_evidence_bytes": uploaded_evidence_bytes,
                     "segments": segments,
                 }
 

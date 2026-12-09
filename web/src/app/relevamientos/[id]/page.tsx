@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import {
   SurveyUploadWorkspace,
   type ExistingVideoRow,
+  type SurveyQualityConfig,
 } from "@/components/SurveyUploadWorkspace";
 import type {
   ExistingRunRow,
@@ -37,7 +38,7 @@ export default async function SurveyDetailPage({
   const { data: survey } = await supabase
     .from("surveys")
     .select(
-      "id, org_id, km_from, km_to, direction, survey_date, camera_model, gps_source, external_gps_path, gps_time_offset_seconds, routes(code, name)",
+      "id, org_id, km_from, km_to, direction, survey_date, camera_model, gps_source, external_gps_path, gps_time_offset_seconds, quality_config, routes(code, name)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -148,6 +149,9 @@ export default async function SurveyDetailPage({
           initialGpsSource={survey.gps_source}
           initialExternalGpsPath={survey.external_gps_path}
           initialGpsTimeOffsetSeconds={Number(survey.gps_time_offset_seconds ?? 0)}
+          initialQualityConfig={
+            (survey.quality_config ?? {}) as SurveyQualityConfig
+          }
         />
       </main>
     </div>
