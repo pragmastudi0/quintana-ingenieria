@@ -13,6 +13,58 @@ export interface LocalVideoMetadata {
   durationSeconds: number | null;
   width: number | null;
   height: number | null;
+  recordedAtMs?: number | null;
+}
+
+const QUICKTIME_EPOCH_OFFSET_SEC = 2_082_844_800;
+
+export async function readMp4CreationTimeMs(file: File): Promise<number | null> {
+  if (typeof file.slice !== "function" || file.size < 32) return null;
+
+  const chunkSize = Math.min(file.size, 256 * 1024);
+  const ranges: Array<[number, number]> = [[0, chunkSize]];
+  if (file.size > chunkSize) {
+    ranges.push([Math.max(0, file.size - chunkSize), file.size]);
+  }
+
+  for (const [start, end] of ranges) {
+    try {
+      const buf = await file.slice(start, end).arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      const latin1 = new TextDecoder("latin1").decode(bytes);
+
+      const qtMatch = latin1.match(
+        /(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))/,
+      );
+      if (qtMatch) {
+        const parsed = Date.parse(qtMatch[1]);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+
+      const mvhdIdx = latin1.indexOf("mvhd");
+      if (mvhdIdx >= 4 && mvhdIdx + 24 < bytes.length) {
+        const view = new DataView(buf);
+        const version = bytes[mvhdIdx + 4];
+        let creationSec: number | null = null;
+        if (version === 0 && mvhdIdx + 12 <= bytes.length) {
+          creationSec = view.getUint32(mvhdIdx + 8, false);
+        } else if (version === 1 && mvhdIdx + 16 <= bytes.length) {
+          const hi = view.getUint32(mvhdIdx + 8, false);
+          const lo = view.getUint32(mvhdIdx + 12, false);
+          creationSec = hi * 2 ** 32 + lo;
+        }
+        if (
+          creationSec !== null &&
+          creationSec > QUICKTIME_EPOCH_OFFSET_SEC + 946_684_800
+        ) {
+          return (creationSec - QUICKTIME_EPOCH_OFFSET_SEC) * 1000;
+        }
+      }
+    } catch {
+      // Ignore unreadable slices on synthetic test File objects
+    }
+  }
+  return null;
 }
 
 const GOPRO_PATTERN = /^(G[XH])(\d{2})(\d{4})\.(mp4|mov)$/i;

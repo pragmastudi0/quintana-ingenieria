@@ -63,12 +63,12 @@ export default async function PanelPage() {
   const { data: recentSurveys } = isClientReader
     ? { data: [] }
     : await supabase
-        .from("surveys")
-        .select(
-          "id, km_from, km_to, direction, survey_date, routes(code, name)",
-        )
-        .order("created_at", { ascending: false })
-        .limit(5);
+      .from("surveys")
+      .select(
+        "id, km_from, km_to, direction, survey_date, routes(code, name)",
+      )
+      .order("created_at", { ascending: false })
+      .limit(5);
 
   return (
     <div className="min-h-screen bg-[#F8F7F4]">
@@ -182,6 +182,12 @@ export default async function PanelPage() {
                 Ver relevamientos
               </Link>
               <Link
+                href="/relevamientos/lote"
+                className="rounded-lg border border-[#0F3D4C] bg-white px-4 py-2 text-sm font-medium text-[#0F3D4C] hover:bg-[#0F3D4C]/5"
+              >
+                Carga en lote
+              </Link>
+              <Link
                 href="/relevamientos/nuevo"
                 className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39]"
               >
@@ -268,11 +274,10 @@ export default async function PanelPage() {
                     Hito {m.id}
                   </span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                      m.status === "Activo"
-                        ? "bg-[#0F3D4C] text-white"
-                        : "bg-[#EAE6DC] text-[#526066]"
-                    }`}
+                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${m.status === "Activo"
+                      ? "bg-[#0F3D4C] text-white"
+                      : "bg-[#EAE6DC] text-[#526066]"
+                      }`}
                   >
                     {m.status}
                   </span>

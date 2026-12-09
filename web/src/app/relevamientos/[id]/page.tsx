@@ -1,5 +1,9 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import type {
+  CalibrationMilestoneRow,
+  CalibrationVersionRow,
+} from "@/components/ChainageReferenceStep";
 import {
   SurveyUploadWorkspace,
   type ExistingVideoRow,
@@ -9,7 +13,9 @@ import type {
   ExistingRunRow,
   ProcessingEventRow,
   ProcessingJobRow,
+  VideoDerivativeSummary,
 } from "@/components/ProcessingRunsPanel";
+import type { ChainageDirection } from "@/lib/chainage";
 import { formatChainageLabel } from "@/lib/domain";
 import { MARKING_TYPE_LABELS } from "@/lib/warranties";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -91,6 +97,84 @@ export default async function SurveyDetailPage({
       "linked_automatically, marking_works(id, marking_type, material, km_from, km_to, executed_at, warranty_ends_at, responsible)",
     )
     .eq("survey_id", survey.id);
+
+  const [{ data: rawCalibrations }, { data: rawDerivatives }] =
+    await Promise.all([
+      supabase
+        .from("survey_chainage_calibrations")
+        .select(
+          "id, version, is_active, direction, calibration_mode, correction_factor, gps_time_offset_seconds, suggested_offset_seconds, sync_assumed_start, warnings, route_comparison, created_at, survey_reference_milestones(id, slot, km, method, video_time_seconds, ahead_offset_meters, track_distance_m, snapshot_storage_path, snapshot_sha256)",
+        )
+        .eq("survey_id", survey.id)
+        .order("version", { ascending: false }),
+      supabase
+        .from("video_derivatives")
+        .select(
+          "id, run_id, source_video_id, source_sha256, calibration_id, derivative_type, storage_path, sha256, file_size_bytes, width, height, duration_seconds, crf, encoding_ms, created_at",
+        )
+        .eq("survey_id", survey.id)
+        .order("created_at", { ascending: false }),
+    ]);
+
+  const initialCalibrations: CalibrationVersionRow[] = (
+    rawCalibrations ?? []
+  ).map((c) => ({
+    id: c.id,
+    version: c.version,
+    is_active: c.is_active,
+    direction: c.direction as ChainageDirection,
+    calibration_mode: c.calibration_mode as
+      | "single_milestone"
+      | "two_milestones",
+    correction_factor: Number(c.correction_factor),
+    gps_time_offset_seconds: Number(c.gps_time_offset_seconds),
+    suggested_offset_seconds:
+      c.suggested_offset_seconds !== null
+        ? Number(c.suggested_offset_seconds)
+        : null,
+    sync_assumed_start: Boolean(c.sync_assumed_start),
+    warnings: Array.isArray(c.warnings) ? (c.warnings as string[]) : [],
+    route_comparison: (c.route_comparison ?? null) as
+      | CalibrationVersionRow["route_comparison"]
+      | null,
+    created_at: c.created_at,
+    milestones: Array.isArray(c.survey_reference_milestones)
+      ? (c.survey_reference_milestones as CalibrationMilestoneRow[])
+      : [],
+  }));
+
+  const initialDerivatives: VideoDerivativeSummary[] = await Promise.all(
+    (rawDerivatives ?? []).map(async (d) => {
+      const { data: urlData } = await supabase.storage
+        .from("survey-derivatives")
+        .createSignedUrl(d.storage_path, 3600);
+      return {
+        ...(d as unknown as VideoDerivativeSummary),
+        signed_url: urlData?.signedUrl ?? null,
+      };
+    }),
+  );
+
+  let initialGpxText: string | null = null;
+  if (survey.external_gps_path) {
+    const { data: gpxBlob } = await supabase.storage
+      .from("survey-gps")
+      .download(survey.external_gps_path);
+    if (gpxBlob) {
+      initialGpxText = await gpxBlob.text();
+    }
+  }
+
+  let initialPrimaryVideoUrl: string | null = null;
+  const firstUploaded = (videos ?? []).find(
+    (v) => v.upload_status === "uploaded",
+  );
+  if (firstUploaded) {
+    const { data: vUrl } = await supabase.storage
+      .from("survey-videos")
+      .createSignedUrl(firstUploaded.storage_path, 3600);
+    initialPrimaryVideoUrl = vUrl?.signedUrl ?? null;
+  }
 
   const route = Array.isArray(survey.routes) ? survey.routes[0] : survey.routes;
 
@@ -185,12 +269,21 @@ export default async function SurveyDetailPage({
         <SurveyUploadWorkspace
           orgId={survey.org_id}
           surveyId={survey.id}
+          initialDirection={
+            (survey.direction === "descendente"
+              ? "descendente"
+              : "ascendente") as ChainageDirection
+          }
           initialVideos={(videos ?? []) as ExistingVideoRow[]}
           initialRuns={(runs ?? []) as ExistingRunRow[]}
           initialJobs={(jobs ?? []) as ProcessingJobRow[]}
           initialEvents={(events ?? []) as ProcessingEventRow[]}
+          initialCalibrations={initialCalibrations}
+          initialDerivatives={initialDerivatives}
           initialGpsSource={survey.gps_source}
           initialExternalGpsPath={survey.external_gps_path}
+          initialGpxText={initialGpxText}
+          initialPrimaryVideoUrl={initialPrimaryVideoUrl}
           initialGpsTimeOffsetSeconds={Number(survey.gps_time_offset_seconds ?? 0)}
           initialQualityConfig={
             (survey.quality_config ?? {}) as SurveyQualityConfig

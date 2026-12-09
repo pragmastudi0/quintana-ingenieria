@@ -82,6 +82,25 @@ export interface ProcessingEventRow {
   created_at: string;
 }
 
+export interface VideoDerivativeSummary {
+  id: string;
+  run_id: string;
+  source_video_id: string;
+  source_sha256: string;
+  calibration_id?: string | null;
+  derivative_type: string;
+  storage_path: string;
+  sha256: string;
+  file_size_bytes: number;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  crf: number | null;
+  encoding_ms: number | null;
+  signed_url?: string | null;
+  created_at: string;
+}
+
 export interface RunVideoSummary {
   id: string;
   chapterIndex: number;
@@ -95,6 +114,7 @@ interface ProcessingRunsPanelProps {
   jobs: ProcessingJobRow[];
   events: ProcessingEventRow[];
   videos: RunVideoSummary[];
+  derivatives?: VideoDerivativeSummary[];
   busyRunId: string | null;
   onCancelRun: (runId: string) => Promise<void>;
   onRetryRun: (runId: string) => Promise<void>;
@@ -145,6 +165,8 @@ const JOB_TYPE_LABELS: Record<string, string> = {
   process_video: "Validación y SHA-256",
   extract_frames: "Extracción de fotogramas",
   detect_defects: "Detección",
+  render_labeled_video: "Video rotulado 1080p",
+  recalculate_chainage: "Recálculo de progresivas",
 };
 
 function formatTimeRange(start: number | null, end: number | null): string {
@@ -165,8 +187,14 @@ function suggestNextVersion(current: string): string {
   return `${current}-v2`;
 }
 
-export function isAnyRunActive(runs: ExistingRunRow[]): boolean {
-  return runs.some((r) => ACTIVE_RUN_STATUSES.has(r.status));
+export function isAnyRunActive(
+  runs: ExistingRunRow[],
+  jobs: ProcessingJobRow[] = [],
+): boolean {
+  return (
+    runs.some((r) => ACTIVE_RUN_STATUSES.has(r.status)) ||
+    jobs.some((j) => j.status === "queued" || j.status === "running")
+  );
 }
 
 export function ProcessingRunsPanel({
@@ -175,6 +203,7 @@ export function ProcessingRunsPanel({
   jobs,
   events,
   videos,
+  derivatives = [],
   busyRunId,
   onCancelRun,
   onRetryRun,
@@ -197,7 +226,7 @@ export function ProcessingRunsPanel({
         <h3 className="text-sm font-semibold uppercase tracking-wider text-[#0F3D4C]">
           Corridas de procesamiento ({runs.length})
         </h3>
-        {isAnyRunActive(runs) && (
+        {isAnyRunActive(runs, jobs) && (
           <span className="text-xs font-medium text-[#0F3D4C]">
             Actualizando estado automáticamente…
           </span>
@@ -211,6 +240,7 @@ export function ProcessingRunsPanel({
             .filter((j) => j.run_id === run.id)
             .sort((a, b) => a.segment_index - b.segment_index);
           const runEvents = events.filter((e) => e.run_id === run.id);
+          const runDerivatives = derivatives.filter((d) => d.run_id === run.id);
           const completedJobs = runJobs.filter(
             (j) => j.status === "completed",
           ).length;
@@ -499,6 +529,53 @@ export function ProcessingRunsPanel({
                         </div>
                       );
                     })}
+                  </div>
+                </div>
+              )}
+
+              {runDerivatives.length > 0 && (
+                <div className="rounded-lg border border-[#0F3D4C]/25 bg-white px-4 py-3 text-xs">
+                  <p className="font-semibold text-[#0F3D4C]">
+                    Video rotulado descargable (copia derivada · original inmutable)
+                  </p>
+                  <div className="mt-2 space-y-2">
+                    {runDerivatives.map((d) => (
+                      <div
+                        key={d.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E6E2D9] bg-[#FAF9F6] px-3 py-2"
+                      >
+                        <div className="space-y-0.5 text-[#526066]">
+                          <p className="font-medium text-[#162328]">
+                            {d.derivative_type} · {d.width ?? 1920}×{d.height ?? 1080} ·{" "}
+                            {formatMegabytes(d.file_size_bytes)} · CRF {d.crf ?? 22}
+                            {d.encoding_ms !== null
+                              ? ` · ${(d.encoding_ms / 1000).toFixed(1)} s de codificación`
+                              : ""}
+                          </p>
+                          <p className="text-[11px]">
+                            SHA-256 derivado:{" "}
+                            <code title={d.sha256}>{d.sha256.slice(0, 16)}…</code>{" "}
+                            · SHA-256 original:{" "}
+                            <code title={d.source_sha256}>
+                              {d.source_sha256.slice(0, 16)}…
+                            </code>
+                          </p>
+                        </div>
+                        {d.signed_url ? (
+                          <a
+                            href={d.signed_url}
+                            download={`rotulado-${d.run_id.slice(0, 8)}.mp4`}
+                            className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B2E39]"
+                          >
+                            Descargar video rotulado
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-[#7A878C]">
+                            Enlace firmado no disponible
+                          </span>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

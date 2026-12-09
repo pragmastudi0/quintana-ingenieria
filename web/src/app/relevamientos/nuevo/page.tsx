@@ -50,7 +50,15 @@ export default async function NewSurveyPage() {
             </Link>{" "}
             / <span className="font-medium text-[#162328]">Nuevo</span>
           </div>
-          <span className="text-xs text-[#526066]">{user.email}</span>
+          <div className="flex items-center gap-4">
+            <Link
+              href="/relevamientos/lote"
+              className="text-xs font-medium text-[#0F3D4C] hover:underline"
+            >
+              ¿Tenés varios videos y GPX? Carga en lote →
+            </Link>
+            <span className="text-xs text-[#526066]">{user.email}</span>
+          </div>
         </div>
       </header>
 

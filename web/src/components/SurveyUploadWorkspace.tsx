@@ -3,12 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ChainageReferenceStep,
+  type CalibrationMilestoneRow,
+  type CalibrationVersionRow,
+} from "@/components/ChainageReferenceStep";
+import {
   ProcessingRunsPanel,
   isAnyRunActive,
   type ExistingRunRow,
   type ProcessingEventRow,
   type ProcessingJobRow,
+  type VideoDerivativeSummary,
 } from "@/components/ProcessingRunsPanel";
+import type { ChainageDirection } from "@/lib/chainage";
 import { PILOT_WARNING_BANNER } from "@/lib/domain";
 import { createClient } from "@/lib/supabase/client";
 import { getSupabaseEnv } from "@/lib/supabase/env";
@@ -22,6 +29,7 @@ import {
   formatBytes,
   formatDuration,
   readBrowserVideoMetadata,
+  readMp4CreationTimeMs,
   sortAndAssignChapters,
 } from "@/lib/video-files";
 
@@ -65,12 +73,17 @@ export interface SurveyQualityConfig {
 interface SurveyUploadWorkspaceProps {
   orgId: string;
   surveyId: string;
+  initialDirection?: ChainageDirection;
   initialVideos: ExistingVideoRow[];
   initialRuns: ExistingRunRow[];
   initialJobs?: ProcessingJobRow[];
   initialEvents?: ProcessingEventRow[];
+  initialCalibrations?: CalibrationVersionRow[];
+  initialDerivatives?: VideoDerivativeSummary[];
   initialGpsSource?: string;
   initialExternalGpsPath?: string | null;
+  initialGpxText?: string | null;
+  initialPrimaryVideoUrl?: string | null;
   initialGpsTimeOffsetSeconds?: number;
   initialQualityConfig?: SurveyQualityConfig;
 }
@@ -93,12 +106,17 @@ function generateUuid(): string {
 export function SurveyUploadWorkspace({
   orgId,
   surveyId,
+  initialDirection = "ascendente",
   initialVideos,
   initialRuns,
   initialJobs = [],
   initialEvents = [],
+  initialCalibrations = [],
+  initialDerivatives = [],
   initialGpsSource = "none",
   initialExternalGpsPath = null,
+  initialGpxText = null,
+  initialPrimaryVideoUrl = null,
   initialGpsTimeOffsetSeconds = 0,
   initialQualityConfig = {},
 }: SurveyUploadWorkspaceProps) {
@@ -132,6 +150,15 @@ export function SurveyUploadWorkspace({
   const [runs, setRuns] = useState<ExistingRunRow[]>(initialRuns);
   const [jobs, setJobs] = useState<ProcessingJobRow[]>(initialJobs);
   const [events, setEvents] = useState<ProcessingEventRow[]>(initialEvents);
+  const [calibrations, setCalibrations] =
+    useState<CalibrationVersionRow[]>(initialCalibrations);
+  const [derivatives, setDerivatives] =
+    useState<VideoDerivativeSummary[]>(initialDerivatives);
+  const [gpxText, setGpxText] = useState<string | null>(initialGpxText);
+  const [localVideoObjectUrl, setLocalVideoObjectUrl] = useState<string | null>(
+    null,
+  );
+  const [videoRecordedAtMs, setVideoRecordedAtMs] = useState<number | null>(null);
   const [gpsSource, setGpsSource] = useState<string>(initialGpsSource);
   const [externalGpsPath, setExternalGpsPath] = useState<string | null>(
     initialExternalGpsPath,
@@ -165,7 +192,12 @@ export function SurveyUploadWorkspace({
   const refreshProcessingState = useCallback(async () => {
     const supabase = createClient();
 
-    const [{ data: freshVideos }, { data: freshRuns }] = await Promise.all([
+    const [
+      { data: freshVideos },
+      { data: freshRuns },
+      { data: freshDerivatives },
+      { data: freshCalibrations },
+    ] = await Promise.all([
       supabase
         .from("survey_videos")
         .select("id, sha256, duration_seconds, width, height")
@@ -177,7 +209,47 @@ export function SurveyUploadWorkspace({
         )
         .eq("survey_id", surveyId)
         .order("created_at", { ascending: false }),
+      supabase
+        .from("video_derivatives")
+        .select(
+          "id, run_id, source_video_id, source_sha256, calibration_id, derivative_type, storage_path, sha256, file_size_bytes, width, height, duration_seconds, crf, encoding_ms, created_at",
+        )
+        .eq("survey_id", surveyId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("survey_chainage_calibrations")
+        .select(
+          "id, version, is_active, direction, calibration_mode, correction_factor, gps_time_offset_seconds, suggested_offset_seconds, sync_assumed_start, warnings, route_comparison, created_at, survey_reference_milestones(id, slot, km, method, video_time_seconds, ahead_offset_meters, track_distance_m, snapshot_storage_path, snapshot_sha256)",
+        )
+        .eq("survey_id", surveyId)
+        .order("version", { ascending: false }),
     ]);
+
+    if (Array.isArray(freshCalibrations)) {
+      const mapped = freshCalibrations.map((c: Record<string, unknown>) => ({
+        ...(c as unknown as CalibrationVersionRow),
+        warnings: Array.isArray(c.warnings) ? (c.warnings as string[]) : [],
+        milestones: Array.isArray(c.survey_reference_milestones)
+          ? (c.survey_reference_milestones as CalibrationMilestoneRow[])
+          : [],
+      }));
+      setCalibrations(mapped);
+    }
+
+    if (Array.isArray(freshDerivatives)) {
+      const signed = await Promise.all(
+        (freshDerivatives as VideoDerivativeSummary[]).map(async (d) => {
+          const { data: urlData } = await supabase.storage
+            .from("survey-derivatives")
+            .createSignedUrl(d.storage_path, 3600);
+          return {
+            ...d,
+            signed_url: urlData?.signedUrl ?? null,
+          };
+        }),
+      );
+      setDerivatives(signed);
+    }
 
     if (Array.isArray(freshVideos)) {
       const videoMetaMap = new Map(
@@ -235,12 +307,20 @@ export function SurveyUploadWorkspace({
   }, [surveyId]);
 
   useEffect(() => {
-    if (!isAnyRunActive(runs)) return;
+    if (!isAnyRunActive(runs, jobs)) return;
     const timer = setInterval(() => {
       void refreshProcessingState();
     }, 2000);
     return () => clearInterval(timer);
-  }, [runs, refreshProcessingState]);
+  }, [runs, jobs, refreshProcessingState]);
+
+  useEffect(() => {
+    return () => {
+      if (localVideoObjectUrl) {
+        URL.revokeObjectURL(localVideoObjectUrl);
+      }
+    };
+  }, [localVideoObjectUrl]);
 
   function updateVideoState(
     videoId: string,
@@ -357,6 +437,11 @@ export function SurveyUploadWorkspace({
         );
 
         const meta = await readBrowserVideoMetadata(entry.file);
+        const recordedAt = await readMp4CreationTimeMs(entry.file);
+        if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+          setLocalVideoObjectUrl((prev) => prev ?? URL.createObjectURL(entry.file));
+        }
+        setVideoRecordedAtMs((prev) => prev ?? recordedAt);
 
         if (resumableExisting) {
           localFilesRef.current.set(resumableExisting.id, entry.file);
@@ -495,6 +580,12 @@ export function SurveyUploadWorkspace({
 
       setExternalGpsPath(storagePath);
       setGpsSource(nextSource);
+      try {
+        const text = await file.text();
+        setGpxText(text);
+      } catch {
+        // Ignore if file.text() unavailable in mocked browser
+      }
       setGpsNotice(`Archivo ${file.name} vinculado (${nextSource.toUpperCase()}).`);
       router.refresh();
     } catch (err) {
@@ -1007,6 +1098,24 @@ export function SurveyUploadWorkspace({
         </div>
       </div>
 
+      <ChainageReferenceStep
+        orgId={orgId}
+        surveyId={surveyId}
+        surveyDirection={initialDirection}
+        gpsOffsetSeconds={Number.parseFloat(gpsOffsetInput) || 0}
+        gpxText={gpxText}
+        videoUrl={localVideoObjectUrl ?? initialPrimaryVideoUrl}
+        videoFilename={videos[0]?.filename ?? null}
+        videoRecordedAtMs={videoRecordedAtMs}
+        primaryVideoId={videos[0]?.id ?? null}
+        existingCalibrations={calibrations}
+        onSaved={async () => {
+          await refreshProcessingState();
+          router.refresh();
+        }}
+        onApplySuggestedOffset={(s) => setGpsOffsetInput(String(s))}
+      />
+
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
         <div>
           <h3 className="text-base font-semibold text-[#162328]">
@@ -1034,6 +1143,7 @@ export function SurveyUploadWorkspace({
         runs={runs}
         jobs={jobs}
         events={events}
+        derivatives={derivatives}
         videos={videos.map((v) => ({
           id: v.id,
           chapterIndex: v.chapterIndex,
