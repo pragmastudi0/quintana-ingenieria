@@ -9,7 +9,7 @@
 | **1.2** | Cola y worker (`FOR UPDATE SKIP LOCKED`, tramos 2 min, leases, reintentos, SHA-256) | Completado | 83 tests pgTAP + fixes: `paso_no_implementado` para stubs y `SIMULATE_STEP_DELAY_SECONDS=0` local-only |
 | **1.3** | Fotogramas y GPS (`ffprobe` HEVC/VFR/rotación, GPX/GPMF, muestreo 3 m / 1 s, calidad) | Completado | 99 pgTAP + 31 pytest + Docker E2E solapado + prueba real `RP3404-1-km.mp4` (`1447` frames en `442,8 MB` locales, `0 B` en Storage, cobertura `92,8%`, `paso_no_implementado`) |
 | **1.4** | Detección inicial (`Detector` + `MockDetector` + `OnnxDetector` + agrupamiento) | Completado | 99 pgTAP + 34 pytest + Docker E2E con `onnxruntime`, agrupamiento, subida selectiva a `survey-frames` y `revision_pendiente` |
-| **1.5** | Resultados, mapa y validación (galería, MapLibre, bandeja, exportación, prueba 10 min) | En curso | — |
+| **1.5** | Resultados, mapa y validación (galería, MapLibre, bandeja, exportación, prueba 10 min) | Completado | 111 pgTAP + MapLibre/OpenFreeMap + validación inmutable hasta `finalizado` + CSV/GeoJSON + E2E completo |
 
 ## Decisiones tomadas
 

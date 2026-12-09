@@ -17,7 +17,7 @@ const MILESTONES = [
   { id: "1.2", title: "Cola PostgreSQL y worker Docker", status: "Completado" },
   { id: "1.3", title: "Fotogramas, capítulos GoPro y GPS", status: "Completado" },
   { id: "1.4", title: "Detección inicial (Mock + ONNX)", status: "Completado" },
-  { id: "1.5", title: "Galería, mapa MapLibre y validación", status: "Activo" },
+  { id: "1.5", title: "Galería, mapa MapLibre y validación", status: "Completado" },
 ];
 
 export default async function PanelPage() {

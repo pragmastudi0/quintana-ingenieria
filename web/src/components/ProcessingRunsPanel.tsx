@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   PROCESSING_STATUS_LABELS,
@@ -89,6 +90,7 @@ export interface RunVideoSummary {
 }
 
 interface ProcessingRunsPanelProps {
+  surveyId?: string;
   runs: ExistingRunRow[];
   jobs: ProcessingJobRow[];
   events: ProcessingEventRow[];
@@ -168,6 +170,7 @@ export function isAnyRunActive(runs: ExistingRunRow[]): boolean {
 }
 
 export function ProcessingRunsPanel({
+  surveyId,
   runs,
   jobs,
   events,
@@ -285,6 +288,17 @@ export function ProcessingRunsPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {surveyId &&
+                    (run.status === "revision_pendiente" ||
+                      run.status === "finalizado") && (
+                      <Link
+                        href={`/relevamientos/${surveyId}/resultados`}
+                        className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B2E39]"
+                      >
+                        Ver resultados y mapa
+                      </Link>
+                    )}
+
                   {isActive && (
                     <button
                       type="button"

@@ -1030,6 +1030,7 @@ export function SurveyUploadWorkspace({
       </div>
 
       <ProcessingRunsPanel
+        surveyId={surveyId}
         runs={runs}
         jobs={jobs}
         events={events}
