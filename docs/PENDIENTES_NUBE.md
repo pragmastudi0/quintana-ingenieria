@@ -13,8 +13,8 @@ Durante el desarrollo de la Etapa 1 trabajamos contra **Supabase local** (`supab
   supabase link --project-ref <TU_PROJECT_REF>
   supabase db push
   ```
-  > **Importante sobre `supabase/seed.sql`:** `seed.sql` contiene el usuario de prueba local `piloto@vial.local` con contraseña conocida y **es solo para desarrollo local**. Por defecto `supabase db push` **NO** ejecuta archivos seed a menos que se agregue `--include-seed`. **Nunca** pases `--include-seed` al subir a Supabase Cloud (o dejá `[db.seed] enabled = false` / creá la organización definitiva manualmente desde SQL Editor como se indica abajo).
-- [ ] En **Authentication → Users**, crear los usuarios reales de prueba (email y contraseña).
+  > **Importante sobre `supabase/seed.sql`:** `seed.sql` contiene usuarios de prueba locales (`piloto@vial.local` y `comitente@vial.local` con rol `client_reader`) con contraseñas conocidas y **es solo para desarrollo local**. Por defecto `supabase db push` **NO** ejecuta archivos seed a menos que se agregue `--include-seed`. **Nunca** pases `--include-seed` al subir a Supabase Cloud (o dejá `[db.seed] enabled = false` / creá la organización definitiva manualmente desde SQL Editor como se indica abajo).
+- [ ] En **Authentication → Users**, crear los usuarios reales de prueba (email y contraseña) y, si necesitás cuentas de solo lectura para comitentes, asignarles `role = 'client_reader'` en `public.organization_members` (y compartir cada informe vía `report_shares`).
 - [ ] En **SQL Editor**, crear/actualizar la organización definitiva y vincular los usuarios reales en `public.organization_members` (sin ejecutar `supabase/seed.sql` en la nube).
 - [ ] Guardar las credenciales (nunca commitearlas):
   - `NEXT_PUBLIC_SUPABASE_URL`

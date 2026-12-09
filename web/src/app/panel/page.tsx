@@ -52,13 +52,23 @@ export default async function PanelPage() {
 
   const activeOrg = organizations?.[0] ?? null;
 
-  const { data: recentSurveys } = await supabase
-    .from("surveys")
-    .select(
-      "id, km_from, km_to, direction, survey_date, routes(code, name)",
-    )
-    .order("created_at", { ascending: false })
-    .limit(5);
+  const { data: memberships } = await supabase
+    .from("organization_members")
+    .select("org_id, role")
+    .eq("user_id", user.id);
+
+  const activeRole = memberships?.[0]?.role ?? null;
+  const isClientReader = activeRole === "client_reader";
+
+  const { data: recentSurveys } = isClientReader
+    ? { data: [] }
+    : await supabase
+        .from("surveys")
+        .select(
+          "id, km_from, km_to, direction, survey_date, routes(code, name)",
+        )
+        .order("created_at", { ascending: false })
+        .limit(5);
 
   return (
     <div className="min-h-screen bg-[#F8F7F4]">
@@ -103,43 +113,83 @@ export default async function PanelPage() {
           </div>
         )}
 
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFDBD2] bg-white p-6">
-          <div>
-            <h2 className="text-base font-semibold text-[#162328]">
-              Relevamientos y carga de video
-            </h2>
-            <p className="mt-1 text-sm text-[#526066]">
-              Cargá un relevamiento con ruta, sentido, progresiva estimada y
-              subida TUS reanudable directo a Storage.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Link
-              href="/rutas"
-              className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
-            >
-              Rutas y mojones
-            </Link>
-            <Link
-              href="/demarcacion"
-              className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
-            >
-              Demarcación y garantías
-            </Link>
-            <Link
-              href="/relevamientos"
-              className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
-            >
-              Ver relevamientos
-            </Link>
-            <Link
-              href="/relevamientos/nuevo"
-              className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39]"
-            >
-              + Nuevo relevamiento
-            </Link>
-          </div>
-        </section>
+        {isClientReader ? (
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFDBD2] bg-white p-6">
+            <div>
+              <h2 className="text-base font-semibold text-[#162328]">
+                Acceso lector del comitente (solo lectura)
+              </h2>
+              <p className="mt-1 text-sm text-[#526066]">
+                Podés consultar los informes técnicos compartidos con tu usuario
+                y verificar la integridad SHA-256 de archivos entregados.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                href="/informes"
+                className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39]"
+              >
+                Ver informes compartidos
+              </Link>
+              <Link
+                href="/verificar"
+                className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
+              >
+                Verificar SHA-256
+              </Link>
+            </div>
+          </section>
+        ) : (
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFDBD2] bg-white p-6">
+            <div>
+              <h2 className="text-base font-semibold text-[#162328]">
+                Relevamientos, trazabilidad y evidencia
+              </h2>
+              <p className="mt-1 text-sm text-[#526066]">
+                Administrá rutas con mojones, trabajos de demarcación, líneas de
+                tiempo antes/después, carga TUS e informes defendibles.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                href="/rutas"
+                className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
+              >
+                Rutas y mojones
+              </Link>
+              <Link
+                href="/demarcacion"
+                className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
+              >
+                Demarcación y garantías
+              </Link>
+              <Link
+                href="/informes"
+                className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
+              >
+                Informes defendibles
+              </Link>
+              <Link
+                href="/verificar"
+                className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
+              >
+                Verificar SHA-256
+              </Link>
+              <Link
+                href="/relevamientos"
+                className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
+              >
+                Ver relevamientos
+              </Link>
+              <Link
+                href="/relevamientos/nuevo"
+                className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39]"
+              >
+                + Nuevo relevamiento
+              </Link>
+            </div>
+          </section>
+        )}
 
         {recentSurveys && recentSurveys.length > 0 && (
           <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6">
