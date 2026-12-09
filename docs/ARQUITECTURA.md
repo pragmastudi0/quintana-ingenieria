@@ -17,8 +17,10 @@ Este documento describe la arquitectura vigente del proyecto. Se mantiene actual
 
 - **Frontend (`/web`):** Next.js (App Router) + React + TypeScript, desplegado en **Vercel**, con **PWA** desde el inicio (`manifest.webmanifest` + Service Worker).
   - *Restricción de Vercel:* límite de cuerpo de request de 4,5 MB. El video **nunca** pasa por Vercel: el navegador lo sube directo a Supabase Storage mediante protocolo reanudable **TUS**.
-- **Datos, Auth y Storage (`/supabase`):** Supabase en región **São Paulo (`sa-east-1`)** para minimizar latencia de carga de videos pesados desde Córdoba.
-  - PostgreSQL + **PostGIS** (`EPSG:4326`), migraciones versionadas con Supabase CLI.
+- **Datos, Auth y Storage (`/supabase`):**
+  - En desarrollo: **Supabase local** (`supabase start` con Docker), límite de archivo en `10GiB` para pruebas de subida TUS y usuario semilla local (`piloto@vial.local`).
+  - En nube (ver [PENDIENTES_NUBE.md](PENDIENTES_NUBE.md)): región **São Paulo (`sa-east-1`)** para minimizar latencia de carga desde Córdoba.
+  - PostgreSQL + **PostGIS** (`EPSG:4326`), migraciones versionadas con Supabase CLI y tests de base de datos con **pgTAP** (`supabase test db`).
   - Autenticación por email/contraseña (Supabase Auth).
   - **Row Level Security (RLS)** habilitada en todas las tablas de negocio, aisladas por `org_id`.
 - **Procesamiento pesado (`/worker`):** Python 3.12 en Docker (`FFmpeg`, `OpenCV`, `ONNX Runtime`).
@@ -37,9 +39,12 @@ Este documento describe la arquitectura vigente del proyecto. Se mantiene actual
 
 ## 4. Ajustes específicos de Etapa 1
 
-- **A. Grabaciones divididas (capítulos GoPro) y GPS externo:**
-  - `survey_videos` incluye `chapter_index`, `recording_group_id` y `time_offset_seconds` para unir archivos continuos (ej. `GX01xxxx`, `GX02xxxx`…) en un único relevamiento, conservando el `sha256` propio de cada archivo.
-  - `surveys` soporta `gps_source` (`gpmf` | `gpx` | `nmea` | `none`), `external_gps_path` y `track_geom` unificado (cubre cámaras sin GPS como GoPro HERO12 Black + GPX grabado en teléfono).
+- **A. Cámara principal (iPhone), GPX prioritario y grabaciones divididas:**
+  - **Cámara definida para Etapa 1:** **iPhone, app Cámara nativa, 4K 30 fps, HDR apagado, lente 1×**.
+  - Como el video de iPhone solo guarda la ubicación inicial y no el recorrido continuo, la **fuente principal de GPS pasa a ser un archivo GPX** grabado en paralelo en el mismo teléfono; la telemetría **GPMF** (GoPro) queda como opción secundaria.
+  - **Sincronización video ↔ GPX:** se alinea por la hora de inicio de grabación (`creation_time` / metadatos del archivo de video) contra las marcas de tiempo UTC del GPX, más un ajuste manual de desfase en segundos (`surveys.gps_time_offset_seconds`) configurable en el relevamiento.
+  - Para cámaras que dividen grabaciones largas en capítulos (ej. `GX01xxxx`, `GX02xxxx`…), `survey_videos` incluye `chapter_index`, `recording_group_id` y `time_offset_seconds` para unir archivos continuos en un único relevamiento, conservando el `sha256` propio de cada archivo.
+  - `surveys` soporta `gps_source` (`gpx` | `gpmf` | `nmea` | `none`), `external_gps_path`, `gps_time_offset_seconds` y `track_geom` unificado.
 - **B. Aislamiento del `MockDetector`:**
   - Toda corrida del detector simulado usa `model_name = 'mock'`, que marca `is_simulated = true` y `license_status = 'simulated'`.
   - La interfaz muestra «Resultado simulado – no es una detección real» y nunca mezcla resultados simulados con reales en el mapa ni en la bandeja de validación.
@@ -56,7 +61,12 @@ Este documento describe la arquitectura vigente del proyecto. Se mantiene actual
 
 ## 5. Esquema de base de datos (PostgreSQL + PostGIS)
 
-Migración inicial en [20261208213000_initial_schema.sql](../supabase/migrations/20261208213000_initial_schema.sql):
+Migraciones en [supabase/migrations/](../supabase/migrations/):
+
+- Inicial: [20261208213000_initial_schema.sql](../supabase/migrations/20261208213000_initial_schema.sql)
+- Hito 1.1 (Storage + desfase GPX + hardening RLS + RPC cola inicial): [20261208220000_hito_1_1_storage_gps_and_rls_hardening.sql](../supabase/migrations/20261208220000_hito_1_1_storage_gps_and_rls_hardening.sql)
+
+Tablas principales:
 
 - `organizations`, `organization_members` (aislamiento multi-tenant y roles; helper `public.user_org_ids()`).
 - `routes` (catálogo de rutas y futura geometría `axis_geom`).

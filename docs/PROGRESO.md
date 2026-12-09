@@ -4,8 +4,8 @@
 
 | Hito | Descripción | Estado | Notas |
 | --- | --- | --- | --- |
-| **1.0** | Base (monorepo, Supabase + PostGIS + RLS, Next.js PWA + Auth, worker skeleton, CI) | Completado | Pendiente de conexión de Supabase + Vercel y aprobación del usuario |
-| **1.1** | Relevamiento y carga (formulario + subida TUS reanudable + disparo) | Pendiente | — |
+| **1.0** | Base (monorepo, Supabase + PostGIS + RLS, Next.js PWA + Auth, worker skeleton, CI) | Completado | Validado en local; nube diferida a `docs/PENDIENTES_NUBE.md` |
+| **1.1** | Relevamiento y carga (pgTAP + Storage TUS 10 GiB + formulario + disparo) | En progreso | Implementando tests pgTAP y UI de relevamiento y carga |
 | **1.2** | Cola y worker (`FOR UPDATE SKIP LOCKED`, leases, reintentos, idempotencia, SHA-256) | Pendiente | — |
 | **1.3** | Fotogramas y GPS (`ffprobe`, GPMF/GPX/NMEA, capítulos GoPro, muestreo 3 m / 1 s, calidad) | Pendiente | — |
 | **1.4** | Detección inicial (`Detector` + `MockDetector` + propuesta/entrenamiento RF-DETR) | Pendiente | Requiere aprobación previa para 1.4(b) |
@@ -17,13 +17,14 @@
 2. **Región Supabase `sa-east-1` (São Paulo):** prioriza velocidad de subida desde Córdoba para videos 4K de ~4,5 GB vía TUS.
 3. **GPU bajo demanda en Modal (NVIDIA L4):** facturación por segundo y escalado a cero; se activa recién cuando el detector real esté listo (hasta entonces CPU local).
 4. **Mapa base OpenFreeMap en Etapa 1:** vector tiles OSM con uso comercial permitido sin costo fijo ni API key.
-5. **Grabaciones divididas GoPro y GPS externo:** soporte desde el esquema (`chapter_index`, `time_offset_seconds`, `gps_source`) para capítulos continuos y cámaras sin GPS (ej. GoPro HERO12 Black + GPX del teléfono).
-6. **Aislamiento estricto de simulaciones:** `model_name = 'mock'` queda marcado (`is_simulated = true`, `license_status = 'simulated'`) y nunca se mezcla con detecciones reales.
-7. **Licencia y entrenamiento inicial (Hito 1.4b):** RF-DETR (Apache 2.0) entrenado en RDD2022 solo para evaluación interna (`internal_review`) sin redistribución mientras avanza la consulta legal CC BY-SA 4.0; clase `parche` fuera del primer modelo por escasez de etiquetas en RDD2022, pero habilitada para reclasificación humana y captura de dataset propio.
-8. **Control de egreso y caché local:** el worker cachea cada video por `sha256` en disco local durante la corrida para descargar una sola vez (~5–7 GB de egreso total estimado por corrida de prueba vs. 250 GB/mes de Supabase Pro).
-9. **Progresivas estimadas en Etapa 1:** `chainage_is_estimated = true` y confianza máxima `B` o `C` (nunca `A`) hasta incorporar ejes oficiales y calibración con mojones.
+5. **Cámara principal iPhone + GPX prioritario:** iPhone (app Cámara nativa, 4K 30 fps, HDR apagado, lente 1×) sincronizado con GPX grabado en el mismo teléfono por hora de inicio + ajuste manual en segundos (`gps_time_offset_seconds`); GPMF queda como opción secundaria y se mantiene soporte de capítulos GoPro.
+6. **Desarrollo contra Supabase local:** `supabase start` con Docker (`file_size_limit = "10GiB"` y usuario semilla local), difiriendo los pasos de nube en `docs/PENDIENTES_NUBE.md`.
+7. **Aislamiento estricto de simulaciones:** `model_name = 'mock'` queda marcado (`is_simulated = true`, `license_status = 'simulated'`) y nunca se mezcla con detecciones reales.
+8. **Licencia y entrenamiento inicial (Hito 1.4b):** RF-DETR (Apache 2.0) entrenado en RDD2022 solo para evaluación interna (`internal_review`) sin redistribución mientras avanza la consulta legal CC BY-SA 4.0; clase `parche` fuera del primer modelo por escasez de etiquetas en RDD2022, pero habilitada para reclasificación humana y captura de dataset propio.
+9. **Control de egreso y caché local:** el worker cachea cada video por `sha256` en disco local durante la corrida para descargar una sola vez (~5–7 GB de egreso total estimado por corrida de prueba vs. 250 GB/mes de Supabase Pro).
+10. **Progresivas estimadas en Etapa 1:** `chainage_is_estimated = true` y confianza máxima `B` o `C` (nunca `A`) hasta incorporar ejes oficiales y calibración con mojones.
 
-## Pendientes por confirmar del usuario (placeholders)
+## Organización y equipo definidos para Etapa 1
 
-- Nombre exacto de la cámara a utilizar en la prueba de 10 minutos (`[modelo exacto]`).
-- Nombre definitivo de la organización inicial (`[nombre]`, actualmente sembrada como `Organización Piloto`).
+- **Organización inicial:** `Organización Piloto`.
+- **Cámara principal:** `iPhone (Cámara nativa, 4K 30 fps, HDR apagado, lente 1×)` + GPX paralelo.
