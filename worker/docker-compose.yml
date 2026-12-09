@@ -8,7 +8,7 @@ services:
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Definí SUPABASE_SERVICE_ROLE_KEY}
       DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:54522/postgres}
       WORKER_ID: ${WORKER_ID:-docker-cpu-1}
-      WORKER_CACHE_DIR: /tmp/vial-worker-cache
+      WORKER_CACHE_DIR: /home/worker/cache
       POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-2}
       LEASE_SECONDS: ${LEASE_SECONDS:-60}
       HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-15}
@@ -16,7 +16,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - worker-cache:/tmp/vial-worker-cache
+      - worker-cache-data:/home/worker/cache
 
 volumes:
-  worker-cache:
+  worker-cache-data:

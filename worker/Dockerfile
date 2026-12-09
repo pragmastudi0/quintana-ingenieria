@@ -13,7 +13,9 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
 
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir . \
+    && mkdir -p /home/worker/cache \
+    && chown -R worker:worker /home/worker/cache
 
 USER worker
 ENTRYPOINT ["python", "-m", "vial_worker.main"]
