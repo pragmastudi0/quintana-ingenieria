@@ -211,4 +211,24 @@ describe("TUS resumable upload mid-connection interruption", () => {
     const serverHash = createHash("sha256").update(serverBuffer).digest("hex");
     expect(serverHash).toBe(expectedHash);
   });
+
+  it("completes cleanly when urlStorage option is omitted", async () => {
+    const payload = Buffer.from("hello-tus-default-storage");
+
+    await new Promise<void>((resolve, reject) => {
+      const upload = createResumableVideoUpload({
+        file: payload,
+        filename: "default-storage.mp4",
+        objectPath: "org-1/survey-1/vid-2/default-storage.mp4",
+        endpoint: `${serverUrl}/files`,
+        accessToken: "test-token",
+        fingerprintKey: "survey-1:default-storage.mp4:25",
+        chunkSize: 64 * 1024,
+        retryDelays: [],
+        onSuccess: resolve,
+        onError: reject,
+      });
+      void upload.start().catch(reject);
+    });
+  });
 });

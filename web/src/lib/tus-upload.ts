@@ -69,7 +69,7 @@ export function createResumableVideoUpload(
     chunkSize,
     uploadDataDuringCreation: true,
     removeFingerprintOnSuccess: true,
-    urlStorage,
+    ...(urlStorage ? { urlStorage } : {}),
     fingerprint: async () => fingerprintKey,
     headers: {
       authorization: `Bearer ${accessToken}`,
@@ -98,9 +98,15 @@ export function createResumableVideoUpload(
 
   return {
     async start() {
-      const previousUploads = await upload.findPreviousUploads();
-      if (previousUploads.length > 0) {
-        upload.resumeFromPreviousUpload(previousUploads[0]);
+      if (urlStorage || tus.canStoreURLs) {
+        try {
+          const previousUploads = await upload.findPreviousUploads();
+          if (previousUploads.length > 0) {
+            upload.resumeFromPreviousUpload(previousUploads[0]);
+          }
+        } catch {
+          // Si el navegador bloquea storage, iniciamos la subida igualmente.
+        }
       }
       upload.start();
     },
