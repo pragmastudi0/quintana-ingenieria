@@ -1,0 +1,403 @@
+from __future__ import annotations
+
+import os
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+
+import psycopg
+import pytest
+from psycopg.rows import dict_row
+
+from vial_worker.config import WorkerSettings
+from vial_worker.queue import QueueClient
+from vial_worker.runner import WorkerRunner
+
+DATABASE_URL = os.environ.get("DATABASE_URL")
+pytestmark = pytest.mark.skipif(
+    not DATABASE_URL,
+    reason="DATABASE_URL no definida; saltando tests de integración contra PostgreSQL",
+)
+
+
+@dataclass
+class FixtureIds:
+    org_id: uuid.UUID
+    user_id: uuid.UUID
+    route_id: uuid.UUID
+    survey_id: uuid.UUID
+    video_id: uuid.UUID
+
+
+def _create_fixture(db_url: str, duration_seconds: float = 250.0) -> FixtureIds:
+    org_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    route_id = uuid.uuid4()
+    survey_id = uuid.uuid4()
+    video_id = uuid.uuid4()
+    slug = f"int-{org_id.hex[:10]}"
+
+    with psycopg.connect(db_url) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                insert into auth.users (
+                  id, instance_id, aud, role, email, encrypted_password,
+                  email_confirmed_at, created_at, updated_at,
+                  confirmation_token, recovery_token, email_change_token_new, email_change
+                ) values (
+                  %s, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+                  %s, 'hash', now(), now(), now(), '', '', '', ''
+                )
+                """,
+                (user_id, f"{slug}@test.local"),
+            )
+            cur.execute(
+                "insert into public.organizations (id, name, slug) values (%s, %s, %s)",
+                (org_id, f"Org {slug}", slug),
+            )
+            cur.execute(
+                """
+                insert into public.organization_members (org_id, user_id, role)
+                values (%s, %s, 'admin')
+                """,
+                (org_id, user_id),
+            )
+            cur.execute(
+                """
+                insert into public.routes (id, org_id, code, name)
+                values (%s, %s, %s, 'Ruta Test')
+                """,
+                (route_id, org_id, f"R-{org_id.hex[:6]}"),
+            )
+            cur.execute(
+                """
+                insert into public.surveys (
+                  id, org_id, route_id, direction, survey_date, created_by
+                )
+                values (%s, %s, %s, 'ascendente', '2026-12-08', %s)
+                """,
+                (survey_id, org_id, route_id, user_id),
+            )
+            cur.execute(
+                """
+                insert into public.survey_videos (
+                  id, org_id, survey_id, chapter_index, storage_path,
+                  original_filename, file_size_bytes, duration_seconds,
+                  upload_status, uploaded_by
+                ) values (%s, %s, %s, 1, %s, 'test.mp4', 4096, %s, 'uploaded', %s)
+                """,
+                (
+                    video_id,
+                    org_id,
+                    survey_id,
+                    f"{org_id}/{survey_id}/{video_id}/test.mp4",
+                    duration_seconds,
+                    user_id,
+                ),
+            )
+        conn.commit()
+    return FixtureIds(org_id, user_id, route_id, survey_id, video_id)
+
+
+def _cleanup_fixture(db_url: str, fx: FixtureIds) -> None:
+    with psycopg.connect(db_url) as conn:
+        with conn.cursor() as cur:
+            # Deshabilitamos triggers de inmutabilidad solo durante teardown de test
+            cur.execute(
+                "alter table public.processing_events "
+                "disable trigger trg_processing_events_immutable"
+            )
+            cur.execute(
+                "alter table public.survey_videos "
+                "disable trigger trg_survey_videos_immutable"
+            )
+            cur.execute("delete from public.processing_events where org_id = %s", (fx.org_id,))
+            cur.execute("delete from public.processing_jobs where org_id = %s", (fx.org_id,))
+            cur.execute("delete from public.processing_runs where org_id = %s", (fx.org_id,))
+            cur.execute("delete from public.survey_videos where org_id = %s", (fx.org_id,))
+            cur.execute("delete from public.surveys where org_id = %s", (fx.org_id,))
+            cur.execute("delete from public.routes where org_id = %s", (fx.org_id,))
+            cur.execute("delete from public.organizations where id = %s", (fx.org_id,))
+            cur.execute("delete from auth.users where id = %s", (fx.user_id,))
+            cur.execute(
+                "alter table public.processing_events "
+                "enable trigger trg_processing_events_immutable"
+            )
+            cur.execute(
+                "alter table public.survey_videos "
+                "enable trigger trg_survey_videos_immutable"
+            )
+        conn.commit()
+
+
+def _enqueue_as_user(db_url: str, fx: FixtureIds, model_version: str = "0.1.0") -> uuid.UUID:
+    with psycopg.connect(db_url, row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "select * from public.reprocess_survey_video(%s, 'mock', %s, '1.0')",
+                (fx.video_id, model_version),
+            )
+            row = cur.fetchone()
+        conn.commit()
+    assert row is not None
+    return row["id"]
+
+
+def test_a_two_parallel_workers_never_claim_same_job() -> None:
+    assert DATABASE_URL is not None
+    fx = _create_fixture(DATABASE_URL)
+    try:
+        run_id = _enqueue_as_user(DATABASE_URL, fx)
+
+        def try_claim(worker_id: str) -> dict | None:
+            client = QueueClient(DATABASE_URL)
+            # Filtramos por run_id inspeccionando el claim global en cola limpia o filtrando
+            return client.claim_next_job(worker_id, lease_seconds=60)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f1 = pool.submit(try_claim, "parallel-w1")
+            f2 = pool.submit(try_claim, "parallel-w2")
+            r1 = f1.result()
+            r2 = f2.result()
+
+        claimed = [r for r in (r1, r2) if r is not None]
+        assert len(claimed) == 1
+        assert claimed[0]["run_id"] == run_id
+    finally:
+        _cleanup_fixture(DATABASE_URL, fx)
+
+
+def test_b_lease_expiry_allows_takeover_without_duplicate_results() -> None:
+    assert DATABASE_URL is not None
+    fx = _create_fixture(DATABASE_URL)
+    try:
+        run_id = _enqueue_as_user(DATABASE_URL, fx)
+        q1 = QueueClient(DATABASE_URL)
+        q2 = QueueClient(DATABASE_URL)
+
+        # Worker 1 toma el trabajo con lease de 1s y "muere"
+        job1 = q1.claim_next_job("dead-worker", lease_seconds=1)
+        assert job1 is not None
+        assert job1["attempts"] == 1
+
+        time.sleep(1.3)
+
+        # Worker 2 retoma el mismo trabajo tras vencer el lease
+        job2 = q2.claim_next_job("alive-worker", lease_seconds=60)
+        assert job2 is not None
+        assert job2["id"] == job1["id"]
+        assert job2["attempts"] == 2
+        assert job2["locked_by"] == "alive-worker"
+
+        # Worker 2 completa y encola tramos de manera idempotente (si lo llama dos veces no duplica)
+        next_jobs = [
+            {
+                "job_type": "extract_frames",
+                "segment_index": 0,
+                "segment_start_seconds": 0,
+                "segment_end_seconds": 120,
+                "idempotency_key": f"{run_id}:extract_frames:0",
+            },
+            {
+                "job_type": "extract_frames",
+                "segment_index": 1,
+                "segment_start_seconds": 120,
+                "segment_end_seconds": 250,
+                "idempotency_key": f"{run_id}:extract_frames:1",
+            },
+        ]
+        q2.complete_job(job2["id"], "alive-worker", next_jobs=next_jobs, run_status="procesando")
+
+        # Worker 1 revive e intenta completar tarde -> debe ser rechazado
+        with pytest.raises(psycopg.errors.RaiseException):
+            q1.complete_job(job1["id"], "dead-worker", next_jobs=next_jobs, run_status="procesando")
+
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+            jobs = conn.execute(
+                """
+                select job_type, segment_index, status
+                from public.processing_jobs
+                where run_id = %s
+                order by created_at, segment_index
+                """,
+                (run_id,),
+            ).fetchall()
+        assert len(jobs) == 3  # 1 validate_video + 2 extract_frames, cero duplicados
+    finally:
+        _cleanup_fixture(DATABASE_URL, fx)
+
+
+def test_c_three_failures_move_run_to_error_recuperable_with_reason() -> None:
+    assert DATABASE_URL is not None
+    fx = _create_fixture(DATABASE_URL)
+    try:
+        run_id = _enqueue_as_user(DATABASE_URL, fx)
+        q = QueueClient(DATABASE_URL)
+
+        for idx in range(1, 4):
+            job = q.claim_next_job("fail-worker", lease_seconds=30)
+            assert job is not None
+            updated = q.fail_job(
+                job["id"],
+                "fail-worker",
+                f"Fallo simulado intento {idx}",
+                base_backoff_seconds=0,
+            )
+
+        assert updated["status"] == "failed"
+        assert updated["error_message"] == "Fallo simulado intento 3"
+
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+            run = conn.execute(
+                "select status from public.processing_runs where id = %s",
+                (run_id,),
+            ).fetchone()
+        assert run is not None
+        assert run["status"] == "error_recuperable"
+    finally:
+        _cleanup_fixture(DATABASE_URL, fx)
+
+
+def test_d_cancel_running_job_aborts_worker_and_logs_event() -> None:
+    assert DATABASE_URL is not None
+    fx = _create_fixture(DATABASE_URL)
+    try:
+        run_id = _enqueue_as_user(DATABASE_URL, fx)
+        q = QueueClient(DATABASE_URL)
+        job = q.claim_next_job("cancel-worker", lease_seconds=60)
+        assert job is not None
+
+        with psycopg.connect(DATABASE_URL) as conn:
+            conn.execute(
+                "select public.cancel_processing_run(%s, 'Cancelación desde prueba')",
+                (run_id,),
+            )
+            conn.commit()
+
+        # El heartbeat detecta inmediatamente la cancelación
+        assert q.renew_job_lease(job["id"], "cancel-worker", lease_seconds=60) is False
+
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+            run = conn.execute(
+                "select status from public.processing_runs where id = %s",
+                (run_id,),
+            ).fetchone()
+            jrow = conn.execute(
+                "select status from public.processing_jobs where id = %s",
+                (job["id"],),
+            ).fetchone()
+            events = conn.execute(
+                """
+                select to_status, message
+                from public.processing_events
+                where run_id = %s and to_status = 'cancelado'
+                """,
+                (run_id,),
+            ).fetchall()
+
+        assert run["status"] == "cancelado"
+        assert jrow["status"] == "cancelled"
+        assert len(events) == 1
+        assert events[0]["message"] == "Cancelación desde prueba"
+    finally:
+        _cleanup_fixture(DATABASE_URL, fx)
+
+
+def test_e_manual_retry_of_error_recuperable_preserves_completed_segments() -> None:
+    assert DATABASE_URL is not None
+    fx = _create_fixture(DATABASE_URL)
+    try:
+        run_id = _enqueue_as_user(DATABASE_URL, fx)
+        q = QueueClient(DATABASE_URL)
+
+        # Completa validate_video generando 2 tramos
+        root = q.claim_next_job("w-retry", lease_seconds=60)
+        assert root is not None
+        q.complete_job(
+            root["id"],
+            "w-retry",
+            next_jobs=[
+                {
+                    "job_type": "extract_frames",
+                    "segment_index": 0,
+                    "idempotency_key": f"{run_id}:extract_frames:0",
+                },
+                {
+                    "job_type": "extract_frames",
+                    "segment_index": 1,
+                    "idempotency_key": f"{run_id}:extract_frames:1",
+                },
+            ],
+            run_status="procesando",
+        )
+
+        # Tramo 0 se completa
+        seg0 = q.claim_next_job("w-retry", lease_seconds=60)
+        assert seg0 is not None and seg0["segment_index"] == 0
+        q.complete_job(seg0["id"], "w-retry", next_jobs=[], run_status="procesando")
+
+        # Tramo 1 falla 3 veces -> error_recuperable
+        for _ in range(3):
+            seg1 = q.claim_next_job("w-retry", lease_seconds=60)
+            assert seg1 is not None and seg1["segment_index"] == 1
+            q.fail_job(seg1["id"], "w-retry", "Error tramo 1", base_backoff_seconds=0)
+
+        # Reintento manual
+        with psycopg.connect(DATABASE_URL) as conn:
+            conn.execute("select public.retry_processing_run(%s)", (run_id,))
+            conn.commit()
+
+        # Solo el tramo 1 vuelve a ejecutarse; tramo 0 sigue completed y no se duplica
+        reclaimed = q.claim_next_job("w-retry", lease_seconds=60)
+        assert reclaimed is not None
+        assert reclaimed["id"] == seg1["id"]
+        assert reclaimed["segment_index"] == 1
+
+        q.complete_job(reclaimed["id"], "w-retry", next_jobs=[], run_status="revision_pendiente")
+
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+            jobs = conn.execute(
+                "select status from public.processing_jobs where run_id = %s",
+                (run_id,),
+            ).fetchall()
+        assert len(jobs) == 3
+        assert all(j["status"] == "completed" for j in jobs)
+    finally:
+        _cleanup_fixture(DATABASE_URL, fx)
+
+
+def test_f_reprocess_with_new_model_creates_new_run_and_keeps_previous(tmp_path) -> None:
+    assert DATABASE_URL is not None
+    fx = _create_fixture(DATABASE_URL)
+    try:
+        run_v1 = _enqueue_as_user(DATABASE_URL, fx, model_version="0.1.0")
+        run_v2 = _enqueue_as_user(DATABASE_URL, fx, model_version="0.2.0")
+        assert run_v1 != run_v2
+
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+            runs = conn.execute(
+                """
+                select id, model_version, status
+                from public.processing_runs
+                where video_id = %s
+                order by created_at
+                """,
+                (fx.video_id,),
+            ).fetchall()
+        assert len(runs) == 2
+        assert [r["model_version"] for r in runs] == ["0.1.0", "0.2.0"]
+
+        # Runner inicializado sin errores con settings reales
+        settings = WorkerSettings(
+            _env_file=None,
+            supabase_url="http://127.0.0.1:54521",
+            supabase_service_role_key="dummy-service-key",
+            database_url=DATABASE_URL,
+            worker_cache_dir=str(tmp_path),
+        )
+        runner = WorkerRunner(settings)
+        assert runner.settings.worker_id == "local-cpu-1"
+    finally:
+        _cleanup_fixture(DATABASE_URL, fx)

@@ -26,9 +26,13 @@ def test_worker_settings_masks_secrets_and_applies_defaults() -> None:
     assert settings.worker_cache_dir == "/tmp/vial-worker-cache"
     assert settings.poll_interval_seconds == 5
     assert settings.lease_seconds == 60
+    assert settings.segment_duration_seconds == 120
     assert "super-secret-service-key" not in repr(settings)
     assert "secret@localhost" not in repr(settings)
 
 
-def test_main_skeleton_returns_zero() -> None:
-    assert main([]) == 0
+def test_main_check_succeeds_with_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "secret-key")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/postgres")
+    assert main(["--check"]) == 0

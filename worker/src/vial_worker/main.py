@@ -1,10 +1,12 @@
 import argparse
+import logging
 import shutil
 import sys
 
 from pydantic import ValidationError
 
 from vial_worker.config import WorkerSettings
+from vial_worker.runner import WorkerRunner
 
 
 def check_environment() -> int:
@@ -25,21 +27,40 @@ def check_environment() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
     parser = argparse.ArgumentParser(description="Worker de inspección vial")
     parser.add_argument(
         "--check",
         action="store_true",
         help="Verifica configuración y herramientas locales sin iniciar la cola",
     )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Procesa trabajos disponibles hasta vaciar la cola y termina",
+    )
     args = parser.parse_args(argv)
 
     if args.check:
         return check_environment()
 
-    print(
-        "vial-worker 0.1.0 listo (esqueleto Hito 1.0). "
-        "El consumo de la cola PostgreSQL se implementa en el Hito 1.2."
-    )
+    try:
+        settings = WorkerSettings()  # type: ignore[call-arg]
+    except ValidationError as exc:
+        print(f"Configuración incompleta del worker:\n{exc}", file=sys.stderr)
+        return 1
+
+    runner = WorkerRunner(settings)
+    if args.once:
+        while runner.process_one():
+            pass
+        return 0
+
+    runner.run_forever()
     return 0
 
 

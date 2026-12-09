@@ -1,0 +1,22 @@
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SUPABASE_URL: ${SUPABASE_URL:-http://host.docker.internal:54521}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Definí SUPABASE_SERVICE_ROLE_KEY}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:54522/postgres}
+      WORKER_ID: ${WORKER_ID:-docker-cpu-1}
+      WORKER_CACHE_DIR: /tmp/vial-worker-cache
+      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-2}
+      LEASE_SECONDS: ${LEASE_SECONDS:-60}
+      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-15}
+      SIMULATE_STEP_DELAY_SECONDS: ${SIMULATE_STEP_DELAY_SECONDS:-0}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - worker-cache:/tmp/vial-worker-cache
+
+volumes:
+  worker-cache:

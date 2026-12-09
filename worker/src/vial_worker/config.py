@@ -18,3 +18,7 @@ class WorkerSettings(BaseSettings):
     worker_cache_dir: str = "/tmp/vial-worker-cache"
     poll_interval_seconds: int = 5
     lease_seconds: int = 60
+    heartbeat_interval_seconds: int = 15
+    segment_duration_seconds: int = 120
+    backoff_base_seconds: int = 30
+    simulate_step_delay_seconds: float = 0.0
