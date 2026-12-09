@@ -156,3 +156,63 @@ def wait_with_abort(seconds: float, is_aborted: Callable[[], bool]) -> bool:
             return False
         time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
     return not is_aborted()
+
+
+def sha256_bytes(data: bytes) -> str:
+    """Calcula SHA-256 hexadecimal de un bloque de bytes en memoria (p.ej. JPEG)."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def download_storage_bytes(
+    *,
+    supabase_url: str,
+    service_role_key: str,
+    bucket: str,
+    storage_path: str,
+    client: httpx.Client | None = None,
+) -> bytes:
+    """Descarga un archivo pequeño (GPX/NMEA/evidencia) desde un bucket privado."""
+    url = build_storage_download_url(supabase_url, bucket, storage_path)
+    headers = {
+        "Authorization": f"Bearer {service_role_key}",
+        "apikey": service_role_key,
+    }
+    own_client = client is None
+    http_client = client or httpx.Client(timeout=httpx.Timeout(20.0, read=60.0))
+    try:
+        response = http_client.get(url, headers=headers)
+        response.raise_for_status()
+        return response.content
+    finally:
+        if own_client:
+            http_client.close()
+
+
+def upload_evidence_frame(
+    *,
+    supabase_url: str,
+    service_role_key: str,
+    storage_path: str,
+    jpeg_bytes: bytes,
+    bucket: str = "survey-frames",
+    client: httpx.Client | None = None,
+) -> str:
+    """Sube un fotograma de evidencia JPEG al bucket privado usando service_role."""
+    clean_base = supabase_url.rstrip("/")
+    clean_path = storage_path.lstrip("/")
+    url = f"{clean_base}/storage/v1/object/{bucket}/{clean_path}"
+    headers = {
+        "Authorization": f"Bearer {service_role_key}",
+        "apikey": service_role_key,
+        "Content-Type": "image/jpeg",
+        "x-upsert": "true",
+    }
+    own_client = client is None
+    http_client = client or httpx.Client(timeout=httpx.Timeout(20.0, read=60.0))
+    try:
+        response = http_client.post(url, headers=headers, content=jpeg_bytes)
+        response.raise_for_status()
+        return clean_path
+    finally:
+        if own_client:
+            http_client.close()

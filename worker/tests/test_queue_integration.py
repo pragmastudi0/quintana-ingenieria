@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import hashlib
 import os
+import shutil
+import subprocess
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -114,6 +119,7 @@ def _cleanup_fixture(db_url: str, fx: FixtureIds) -> None:
                 "alter table public.survey_videos "
                 "disable trigger trg_survey_videos_immutable"
             )
+            cur.execute("delete from public.video_frames where org_id = %s", (fx.org_id,))
             cur.execute("delete from public.processing_events where org_id = %s", (fx.org_id,))
             cur.execute("delete from public.processing_jobs where org_id = %s", (fx.org_id,))
             cur.execute("delete from public.processing_runs where org_id = %s", (fx.org_id,))
@@ -404,19 +410,96 @@ def test_f_reprocess_with_new_model_creates_new_run_and_keeps_previous(tmp_path)
         _cleanup_fixture(DATABASE_URL, fx)
 
 
-def test_segment_decimal_roundtrip_with_handlers(tmp_path) -> None:
-    """Verifica que segment_start/end_seconds (Decimal de Postgres) pasen por el pipeline."""
+def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) -> None:
+    """Verifica extracción real por PTS/GPX, stub not_implemented y limpieza de caché."""
     assert DATABASE_URL is not None
-    fx = _create_fixture(DATABASE_URL, duration_seconds=250.0)
-    try:
-        run_id = _enqueue_as_user(DATABASE_URL, fx, model_version="0.3.0")
-        q = QueueClient(DATABASE_URL)
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg no disponible")
 
-        # Pre-cacheamos archivo simulado y registramos sha256 como haría validate_video
-        fake_sha = "e" * 64
-        cached_file = tmp_path / f"{fake_sha}.video"
-        cached_file.write_bytes(b"cached-video")
-        q.record_video_sha256(fx.video_id, fake_sha)
+    fx = _create_fixture(DATABASE_URL, duration_seconds=4.0)
+    try:
+        # Configuramos GPX externo y progresiva estimada en el relevamiento
+        gpx_bytes = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>'
+            b'<trkpt lat="-31.420000" lon="-64.188000"><time>2026-12-09T12:00:00Z</time></trkpt>'
+            b'<trkpt lat="-31.419800" lon="-64.188000"><time>2026-12-09T12:00:02Z</time></trkpt>'
+            b'<trkpt lat="-31.419600" lon="-64.188000"><time>2026-12-09T12:00:04Z</time></trkpt>'
+            b'</trkseg></trk></gpx>'
+        )
+        with psycopg.connect(DATABASE_URL) as conn:
+            conn.execute(
+                """
+                update public.surveys
+                set km_from = 10.000, km_to = 10.500, gps_source = 'gpx',
+                    external_gps_path = %s
+                where id = %s
+                """,
+                (f"{fx.org_id}/{fx.survey_id}/ruta.gpx", fx.survey_id),
+            )
+            conn.commit()
+
+        # Video sintético real en caché local (testsrc con bordes nítidos para Laplaciano)
+        raw_video = tmp_path / "src.mp4"
+        proc = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=320x240:rate=10:duration=4",
+                "-c:v",
+                "libx264",
+                "-movflags",
+                "use_metadata_tags",
+                "-metadata",
+                "com.apple.quicktime.creationdate=2026-12-09T09:00:00-0300",
+                str(raw_video),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+
+        real_sha = hashlib.sha256(raw_video.read_bytes()).hexdigest()
+        cached_file = tmp_path / f"{real_sha}.video"
+        raw_video.replace(cached_file)
+
+        q = QueueClient(DATABASE_URL)
+        q.record_video_sha256(fx.video_id, real_sha)
+        q.update_video_probe_metadata(
+            fx.video_id,
+            duration_seconds=4.0,
+            width=320,
+            height=240,
+            fps=10.0,
+            codec="h264",
+            has_embedded_gps=False,
+            recorded_at=datetime(2026, 12, 9, 12, 0, 0, tzinfo=UTC),
+            rotation_degrees=0,
+            is_vfr=False,
+            time_offset_seconds=0.0,
+        )
+
+        uploaded_frames: list[tuple[str, int]] = []
+        monkeypatch.setattr(
+            "vial_worker.handlers.download_storage_bytes",
+            lambda **kwargs: gpx_bytes,
+        )
+        monkeypatch.setattr(
+            "vial_worker.handlers.upload_evidence_frame",
+            lambda **kwargs: (
+                uploaded_frames.append((kwargs["storage_path"], len(kwargs["jpeg_bytes"])))
+                or kwargs["storage_path"]
+            ),
+        )
+
+        run_id = _enqueue_as_user(DATABASE_URL, fx, model_version="0.3.0")
 
         root = q.claim_next_job("w-dec", lease_seconds=60)
         assert root is not None
@@ -428,7 +511,7 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path) -> None:
                     "job_type": "extract_frames",
                     "segment_index": 0,
                     "segment_start_seconds": 0.0,
-                    "segment_end_seconds": 120.0,
+                    "segment_end_seconds": 4.0,
                     "idempotency_key": f"{run_id}:extract_frames:0",
                 },
             ],
@@ -442,6 +525,7 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path) -> None:
             database_url=DATABASE_URL,
             worker_id="w-dec",
             worker_cache_dir=str(tmp_path),
+            min_blur_variance=10.0,
         )
 
         job_extract = q.claim_next_job("w-dec", lease_seconds=60, job_types=["extract_frames"])
@@ -453,12 +537,39 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path) -> None:
         handle_detect_defects(job_detect, q, settings, lambda: False)
 
         assert not cached_file.exists()
+        assert len(uploaded_frames) >= 2
+
         with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
             run = conn.execute(
-                "select status from public.processing_runs where id = %s",
+                """
+                select status, frames_extracted, quality_summary
+                from public.processing_runs
+                where id = %s
+                """,
                 (run_id,),
             ).fetchone()
+            detect_row = conn.execute(
+                "select status from public.processing_jobs where id = %s",
+                (job_detect["id"],),
+            ).fetchone()
+            frames = conn.execute(
+                """
+                select extensions.ST_SRID(geom) as srid, position_confidence, chainage_is_estimated
+                from public.video_frames
+                where run_id = %s
+                """,
+                (run_id,),
+            ).fetchall()
+
         assert run is not None
-        assert run["status"] == "revision_pendiente"
+        assert run["status"] == "paso_no_implementado"
+        assert run["frames_extracted"] == len(uploaded_frames)
+        assert run["quality_summary"]["gps_source"] == "gpx"
+        assert run["quality_summary"]["gps_coverage_pct"] >= 90.0
+        assert detect_row is not None and detect_row["status"] == "not_implemented"
+        assert len(frames) == len(uploaded_frames)
+        assert all(f["srid"] == 4326 for f in frames)
+        assert all(f["position_confidence"] in ("B", "C") for f in frames)
+        assert all(f["chainage_is_estimated"] is True for f in frames)
     finally:
         _cleanup_fixture(DATABASE_URL, fx)

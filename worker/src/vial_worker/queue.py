@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -15,6 +16,8 @@ def _json_default(value: Any) -> Any:
         return float(value)
     if isinstance(value, UUID):
         return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
@@ -23,11 +26,31 @@ class VideoRecord:
     id: UUID
     org_id: UUID
     survey_id: UUID
+    chapter_index: int
+    time_offset_seconds: float
     storage_bucket: str
     storage_path: str
     original_filename: str
     sha256: str | None
     duration_seconds: float | None
+    recorded_at: datetime | None = None
+    rotation_degrees: int = 0
+    is_vfr: bool = False
+    codec: str | None = None
+    fps: float | None = None
+    has_embedded_gps: bool | None = None
+
+
+@dataclass(frozen=True)
+class SurveyRecord:
+    id: UUID
+    org_id: UUID
+    km_from: float | None
+    km_to: float | None
+    direction: str
+    gps_source: str
+    external_gps_path: str | None
+    gps_time_offset_seconds: float
 
 
 class QueueClient:
@@ -93,6 +116,24 @@ class QueueClient:
                 raise RuntimeError(f"complete_job no devolvió fila para {job_id}")
             return row
 
+    def mark_job_not_implemented(
+        self,
+        job_id: UUID | str,
+        worker_id: str,
+        message: str = "Paso no implementado todavía",
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "select * from public.mark_job_not_implemented(%s::uuid, %s, %s)",
+                    (str(job_id), worker_id, message),
+                )
+                row = cur.fetchone()
+            conn.commit()
+            if not row:
+                raise RuntimeError(f"mark_job_not_implemented no devolvió fila para {job_id}")
+            return row
+
     def fail_job(
         self,
         job_id: UUID | str,
@@ -112,14 +153,37 @@ class QueueClient:
                 raise RuntimeError(f"fail_job no devolvió fila para {job_id}")
             return row
 
+    def _row_to_video(self, row: dict[str, Any]) -> VideoRecord:
+        return VideoRecord(
+            id=row["id"],
+            org_id=row["org_id"],
+            survey_id=row["survey_id"],
+            chapter_index=int(row["chapter_index"]),
+            time_offset_seconds=float(row["time_offset_seconds"] or 0.0),
+            storage_bucket=row["storage_bucket"],
+            storage_path=row["storage_path"],
+            original_filename=row["original_filename"],
+            sha256=row["sha256"],
+            duration_seconds=row["duration_seconds"],
+            recorded_at=row["recorded_at"],
+            rotation_degrees=int(row["rotation_degrees"] or 0),
+            is_vfr=bool(row["is_vfr"]),
+            codec=row["codec"],
+            fps=row["fps"],
+            has_embedded_gps=row["has_embedded_gps"],
+        )
+
     def get_video_record(self, video_id: UUID | str) -> VideoRecord:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
                     select
-                      id, org_id, survey_id, storage_bucket, storage_path,
-                      original_filename, sha256, duration_seconds::float
+                      id, org_id, survey_id, chapter_index,
+                      time_offset_seconds::float, storage_bucket, storage_path,
+                      original_filename, sha256, duration_seconds::float,
+                      recorded_at, rotation_degrees, is_vfr, codec,
+                      fps::float, has_embedded_gps
                     from public.survey_videos
                     where id = %s::uuid
                     """,
@@ -128,15 +192,53 @@ class QueueClient:
                 row = cur.fetchone()
             if not row:
                 raise RuntimeError(f"Video {video_id} no encontrado")
-            return VideoRecord(
+            return self._row_to_video(row)
+
+    def list_survey_videos(self, survey_id: UUID | str) -> list[VideoRecord]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select
+                      id, org_id, survey_id, chapter_index,
+                      time_offset_seconds::float, storage_bucket, storage_path,
+                      original_filename, sha256, duration_seconds::float,
+                      recorded_at, rotation_degrees, is_vfr, codec,
+                      fps::float, has_embedded_gps
+                    from public.survey_videos
+                    where survey_id = %s::uuid
+                    order by chapter_index asc
+                    """,
+                    (str(survey_id),),
+                )
+                rows = cur.fetchall()
+            return [self._row_to_video(row) for row in rows]
+
+    def get_survey_record(self, survey_id: UUID | str) -> SurveyRecord:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select
+                      id, org_id, km_from::float, km_to::float, direction,
+                      gps_source, external_gps_path, gps_time_offset_seconds::float
+                    from public.surveys
+                    where id = %s::uuid
+                    """,
+                    (str(survey_id),),
+                )
+                row = cur.fetchone()
+            if not row:
+                raise RuntimeError(f"Relevamiento {survey_id} no encontrado")
+            return SurveyRecord(
                 id=row["id"],
                 org_id=row["org_id"],
-                survey_id=row["survey_id"],
-                storage_bucket=row["storage_bucket"],
-                storage_path=row["storage_path"],
-                original_filename=row["original_filename"],
-                sha256=row["sha256"],
-                duration_seconds=row["duration_seconds"],
+                km_from=row["km_from"],
+                km_to=row["km_to"],
+                direction=row["direction"],
+                gps_source=row["gps_source"],
+                external_gps_path=row["external_gps_path"],
+                gps_time_offset_seconds=float(row["gps_time_offset_seconds"] or 0.0),
             )
 
     def record_video_sha256(self, video_id: UUID | str, sha256: str) -> str:
@@ -164,6 +266,231 @@ class QueueClient:
                     )
             conn.commit()
             return existing
+
+    def update_video_probe_metadata(
+        self,
+        video_id: UUID | str,
+        *,
+        duration_seconds: float,
+        width: int,
+        height: int,
+        fps: float,
+        codec: str,
+        has_embedded_gps: bool,
+        recorded_at: datetime | None,
+        rotation_degrees: int,
+        is_vfr: bool,
+        time_offset_seconds: float,
+    ) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    update public.survey_videos
+                    set
+                      duration_seconds = %s,
+                      width = %s,
+                      height = %s,
+                      fps = %s,
+                      codec = %s,
+                      has_embedded_gps = %s,
+                      recorded_at = coalesce(%s, recorded_at),
+                      rotation_degrees = %s,
+                      is_vfr = %s,
+                      time_offset_seconds = %s
+                    where id = %s::uuid
+                    """,
+                    (
+                        duration_seconds,
+                        width,
+                        height,
+                        fps,
+                        codec,
+                        has_embedded_gps,
+                        recorded_at,
+                        rotation_degrees,
+                        is_vfr,
+                        time_offset_seconds,
+                        str(video_id),
+                    ),
+                )
+            conn.commit()
+
+    def update_video_and_survey_track(
+        self,
+        video_id: UUID | str,
+        survey_id: UUID | str,
+        *,
+        video_track_wkt: str | None,
+        survey_track_wkt: str | None,
+        gps_source: str,
+    ) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                if video_track_wkt:
+                    cur.execute(
+                        """
+                        update public.survey_videos
+                        set track_geom = extensions.ST_GeomFromText(%s, 4326)
+                        where id = %s::uuid
+                        """,
+                        (video_track_wkt, str(video_id)),
+                    )
+                if survey_track_wkt:
+                    cur.execute(
+                        """
+                        update public.surveys
+                        set
+                          track_geom = extensions.ST_GeomFromText(%s, 4326),
+                          gps_source = case
+                            when gps_source = 'none' and %s <> 'none' then %s
+                            else gps_source
+                          end
+                        where id = %s::uuid
+                        """,
+                        (survey_track_wkt, gps_source, gps_source, str(survey_id)),
+                    )
+            conn.commit()
+
+    def insert_video_frames(self, frames: list[dict[str, Any]]) -> int:
+        if not frames:
+            return 0
+        inserted = 0
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                for f in frames:
+                    cur.execute(
+                        """
+                        insert into public.video_frames (
+                          org_id, survey_id, video_id, run_id,
+                          frame_index, timestamp_ms, survey_timestamp_ms,
+                          storage_path, sha256, width, height,
+                          geom, speed_kmh, heading_deg, chainage_km,
+                          chainage_is_estimated, position_confidence,
+                          blur_score, brightness_mean, captured_at
+                        )
+                        values (
+                          %s::uuid, %s::uuid, %s::uuid, %s::uuid,
+                          %s, %s, %s,
+                          %s, %s, %s, %s,
+                          case
+                            when %s::double precision is not null
+                              and %s::double precision is not null
+                              then extensions.ST_SetSRID(extensions.ST_MakePoint(%s, %s), 4326)
+                            else null
+                          end,
+                          %s, %s, %s,
+                          %s, %s,
+                          %s, %s, %s
+                        )
+                        on conflict (run_id, frame_index) do nothing
+                        """,
+                        (
+                            str(f["org_id"]),
+                            str(f["survey_id"]),
+                            str(f["video_id"]),
+                            str(f["run_id"]),
+                            int(f["frame_index"]),
+                            int(f["timestamp_ms"]),
+                            int(f["survey_timestamp_ms"]),
+                            f["storage_path"],
+                            f["sha256"],
+                            f["width"],
+                            f["height"],
+                            f["lon"],
+                            f["lat"],
+                            f["lon"],
+                            f["lat"],
+                            f["speed_kmh"],
+                            f["heading_deg"],
+                            f["chainage_km"],
+                            bool(f.get("chainage_is_estimated", True)),
+                            f["position_confidence"],
+                            f["blur_score"],
+                            f["brightness_mean"],
+                            f["captured_at"],
+                        ),
+                    )
+                    inserted += cur.rowcount
+            conn.commit()
+        return inserted
+
+    def record_segment_quality_summary(
+        self,
+        run_id: UUID | str,
+        segment_index: int,
+        segment_stats: dict[str, Any],
+        run_gps_meta: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Consolida métricas por tramo en processing_runs de forma atómica e idempotente."""
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select quality_summary
+                    from public.processing_runs
+                    where id = %s::uuid
+                    for update
+                    """,
+                    (str(run_id),),
+                )
+                row = cur.fetchone()
+                if not row:
+                    raise RuntimeError(f"Corrida {run_id} no encontrada")
+
+                summary: dict[str, Any] = dict(row["quality_summary"] or {})
+                segments: dict[str, Any] = dict(summary.get("segments") or {})
+                segments[str(segment_index)] = segment_stats
+
+                discarded_blur = sum(int(s.get("discarded_blur", 0)) for s in segments.values())
+                discarded_exposure = sum(
+                    int(s.get("discarded_exposure", 0)) for s in segments.values()
+                )
+                discarded_stopped = sum(
+                    int(s.get("discarded_stopped", 0)) for s in segments.values()
+                )
+                total_discarded = discarded_blur + discarded_exposure + discarded_stopped
+
+                cur.execute(
+                    """
+                    select count(*)::int as total
+                    from public.video_frames
+                    where run_id = %s::uuid
+                    """,
+                    (str(run_id),),
+                )
+                count_row = cur.fetchone()
+                frames_extracted = int(count_row["total"]) if count_row else 0
+
+                updated_summary = {
+                    **summary,
+                    **run_gps_meta,
+                    "frames_extracted": frames_extracted,
+                    "frames_discarded": total_discarded,
+                    "discarded_blur": discarded_blur,
+                    "discarded_exposure": discarded_exposure,
+                    "discarded_stopped": discarded_stopped,
+                    "segments": segments,
+                }
+
+                cur.execute(
+                    """
+                    update public.processing_runs
+                    set
+                      frames_extracted = %s,
+                      frames_discarded = %s,
+                      quality_summary = %s::jsonb
+                    where id = %s::uuid
+                    """,
+                    (
+                        frames_extracted,
+                        total_discarded,
+                        json.dumps(updated_summary, default=_json_default),
+                        str(run_id),
+                    ),
+                )
+            conn.commit()
+            return updated_summary
 
     def is_run_cancelled(self, run_id: UUID | str) -> bool:
         with self._connect() as conn:

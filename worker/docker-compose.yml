@@ -12,6 +12,7 @@ services:
       POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-2}
       LEASE_SECONDS: ${LEASE_SECONDS:-60}
       HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-15}
+      # SOLO PARA PRUEBAS LOCALES: apagado por defecto (0). NUNCA configurar en la nube.
       SIMULATE_STEP_DELAY_SECONDS: ${SIMULATE_STEP_DELAY_SECONDS:-0}
     extra_hosts:
       - "host.docker.internal:host-gateway"

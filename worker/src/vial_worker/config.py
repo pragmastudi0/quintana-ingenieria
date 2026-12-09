@@ -1,4 +1,4 @@
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,4 +21,18 @@ class WorkerSettings(BaseSettings):
     heartbeat_interval_seconds: int = 15
     segment_duration_seconds: int = 120
     backoff_base_seconds: int = 30
-    simulate_step_delay_seconds: float = 0.0
+
+    # SOLO PARA PRUEBAS LOCALES: mantener apagado (0) por defecto y nunca configurar en la nube.
+    simulate_step_delay_seconds: float = Field(default=0.0, ge=0.0)
+
+    # Parámetros de extracción de fotogramas y GPS (Hito 1.3)
+    sample_distance_meters: float = Field(default=3.0, gt=0.0)
+    sample_interval_seconds_no_gps: float = Field(default=1.0, gt=0.0)
+    stopped_speed_kmh: float = Field(default=3.0, ge=0.0)
+    max_gps_gap_seconds: float = Field(default=10.0, gt=0.0)
+    min_blur_variance: float = Field(default=30.0, ge=0.0)
+    min_brightness_mean: float = Field(default=22.0, ge=0.0)
+    max_brightness_mean: float = Field(default=225.0, le=255.0)
+    max_overexposed_ratio: float = Field(default=0.35, ge=0.0, le=1.0)
+    visual_stopped_mad_threshold: float = Field(default=2.0, ge=0.0)
+    jpeg_quality: int = Field(default=95, ge=50, le=100)
