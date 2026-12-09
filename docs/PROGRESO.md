@@ -30,8 +30,8 @@
 | Parte | Descripción | Estado | Notas |
 | --- | --- | --- | --- |
 | **C + A.5** | Privacidad estricta de `/verificar` (`verify_evidence_hash`) y bloqueo de emisión `internal_review` | Completado | 188 pgTAP (`11_verify_privacy_and_internal_review.test.sql`), 42 pytest, 33 Vitest (`HashVerifier.test.tsx`, `report-pdf.test.ts`), RPC `set_run_license_status` |
-| **B** | Segmentación de pintura por método clásico (`ClassicPaintSegmenter` HSV/Lab adaptativo) | En progreso | Por implementar como defecto + tests sintéticos + 10 fotogramas reales |
-| **A (prep)** | Preparación RDD2022 (`prepare-rdd2022.py`), notebook RF-DETR Colab, soporte ONNX RF-DETR y `ENTRENAMIENTO.md` | Pendiente | Se prepara después de B; luego se espera el `.onnx` entrenado para A.4 |
+| **B** | Segmentación de pintura por método clásico (`ClassicPaintSegmenter` HSV/Lab adaptativo) | Completado | Defecto en worker (`classic_color_threshold`, `is_simulated=false`, `verified`); 47 pytest (`8` en `test_paint_segmenter.py`); 10 fotogramas reales de `RP3404-1-km.mp4` en `16,33 ms/fotograma`; Docker E2E (`80` métricas reales en DB) |
+| **A (prep)** | Preparación RDD2022 (`prepare-rdd2022.py`), notebook RF-DETR Colab, soporte ONNX RF-DETR y `ENTRENAMIENTO.md` | En progreso | Por implementar y luego frenar esperando `.onnx` del usuario |
 
 ## Decisiones tomadas
 

@@ -47,7 +47,15 @@ class WorkerSettings(BaseSettings):
     # Referencia lineal y fuera de ruta (Hito 2.1)
     off_route_threshold_m: float = Field(default=30.0, gt=0.0)
 
-    # Segmentación de pintura (Hito 2.3)
+    # Segmentación de pintura (Hito 2.3 + Método clásico HSV/Lab por defecto)
     model_path_paint: str | None = None
     model_metadata_path_paint: str | None = None
     paint_segment_length_m: int = Field(default=100, ge=10, le=1000)
+    paint_roi_top_y_ratio: float = Field(default=0.56, ge=0.1, le=0.9)
+    paint_roi_bottom_y_ratio: float = Field(default=0.96, ge=0.5, le=1.0)
+    paint_roi_top_width_ratio: float = Field(default=0.44, ge=0.1, le=1.0)
+    paint_roi_bottom_width_ratio: float = Field(default=0.92, ge=0.2, le=1.0)
+    paint_white_delta_l: float = Field(default=22.0, ge=4.0, le=80.0)
+    paint_white_max_sat: int = Field(default=62, ge=10, le=200)
+    paint_yellow_min_b: int = Field(default=146, ge=128, le=220)
+    paint_yellow_min_sat: int = Field(default=72, ge=15, le=200)

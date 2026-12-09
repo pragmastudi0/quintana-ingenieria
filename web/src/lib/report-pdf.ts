@@ -1,5 +1,17 @@
-import { formatPaintMethodLabel } from "@/lib/domain";
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
+
+function formatPaintMethodText(
+  modelName: string | null | undefined,
+  isSimulated: boolean,
+): string {
+  if (isSimulated || modelName === "mock") {
+    return "Resultado simulado - estimacion visual";
+  }
+  if (modelName === "classic_color_threshold") {
+    return "Método clásico (umbral de color) - estimación visual";
+  }
+  return `${modelName || "segmentador"} - estimacion visual`;
+}
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const copy = new Uint8Array(bytes.byteLength);
@@ -270,7 +282,7 @@ export async function buildDefensibleReportPdf(
     const paintMethods = Array.from(
       new Set(
         bundle.paint_segments.map((seg) =>
-          formatPaintMethodLabel(seg.model_name, seg.is_simulated),
+          formatPaintMethodText(seg.model_name, seg.is_simulated),
         ),
       ),
     );
@@ -280,7 +292,7 @@ export async function buildDefensibleReportPdf(
       bold: true,
     });
     for (const seg of bundle.paint_segments.slice(0, 40)) {
-      const methodTxt = formatPaintMethodLabel(seg.model_name, seg.is_simulated);
+      const methodTxt = formatPaintMethodText(seg.model_name, seg.is_simulated);
       drawLines(
         `- ${seg.survey_date} | km ${Number(seg.segment_km_start).toFixed(3)}-${Number(seg.segment_km_end).toFixed(3)} | ${seg.marking_type}: ${Number(seg.avg_visible_continuity_pct).toFixed(1)}% (${seg.frames_count} fotogramas | ${methodTxt})`,
         { indent: 6, size: 9 },

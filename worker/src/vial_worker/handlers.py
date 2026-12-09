@@ -666,11 +666,7 @@ def handle_detect_defects(
         requested_model_version=run.model_version,
     )
     det_meta = detector.metadata
-    paint_segmenter = load_paint_segmenter(
-        settings,
-        requested_model_name=run.model_name,
-        requested_model_version=run.model_version,
-    )
+    paint_segmenter = load_paint_segmenter(settings)
     paint_meta = paint_segmenter.metadata
     survey = queue.get_survey_record(video.survey_id)
 
@@ -693,7 +689,10 @@ def handle_detect_defects(
             from_status="procesando",
             to_status="procesando",
             message=paint_meta.fallback_reason,
-            metadata={"paint_segmenter_mode": "mock", "fallback": True},
+            metadata={
+                "paint_segmenter_mode": "mock" if paint_meta.is_simulated else "classic",
+                "fallback": True,
+            },
         )
 
     segment_frames = queue.list_run_frames_for_segment(run_id, start_ms, end_ms)

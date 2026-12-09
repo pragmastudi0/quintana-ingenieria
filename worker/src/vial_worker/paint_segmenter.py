@@ -27,6 +27,10 @@ _FORBIDDEN_LICENSE_TOKENS = ("agpl", "non-commercial", "nc-", "by-nc")
 _ESTIMATION_NOTE = (
     "Continuidad visible estimada (análisis visual; no mide retrorreflexión)"
 )
+CLASSIC_PAINT_MODEL_NAME = "classic_color_threshold"
+CLASSIC_PAINT_ESTIMATION_NOTE = (
+    "Método clásico (umbral de color) – estimación visual (no mide retrorreflexión)"
+)
 
 
 @dataclass(frozen=True)
@@ -248,15 +252,258 @@ class OnnxPaintSegmenter(PaintSegmenter):
         )
 
 
+class ClassicPaintSegmenter(PaintSegmenter):
+    """Segmentador de demarcación sin IA: ROI trapezoidal + HSV/Lab adaptativo + morfología."""
+
+    def __init__(
+        self,
+        *,
+        roi_top_y_ratio: float = 0.56,
+        roi_bottom_y_ratio: float = 0.96,
+        roi_top_width_ratio: float = 0.44,
+        roi_bottom_width_ratio: float = 0.92,
+        white_delta_l: float = 22.0,
+        white_max_sat: int = 62,
+        yellow_min_b: int = 146,
+        yellow_min_sat: int = 72,
+        mask_size: tuple[int, int] = (90, 160),
+        fallback_reason: str | None = None,
+    ) -> None:
+        self._roi_top_y = float(roi_top_y_ratio)
+        self._roi_bot_y = max(self._roi_top_y + 0.05, float(roi_bottom_y_ratio))
+        self._roi_top_w = float(roi_top_width_ratio)
+        self._roi_bot_w = float(roi_bottom_width_ratio)
+        self._white_delta_l = float(white_delta_l)
+        self._white_max_sat = int(white_max_sat)
+        self._yellow_min_b = int(yellow_min_b)
+        self._yellow_min_sat = int(yellow_min_sat)
+        self._out_h, self._out_w = mask_size
+        self._metadata = PaintSegmenterMetadata(
+            model_name=CLASSIC_PAINT_MODEL_NAME,
+            model_version="1.0.0",
+            license_status="verified",
+            is_simulated=False,
+            license_name="Método clásico OpenCV HSV/Lab (BSD-3-Clause)",
+            fallback_reason=fallback_reason,
+        )
+
+    @property
+    def metadata(self) -> PaintSegmenterMetadata:
+        return self._metadata
+
+    def roi_polygon_px(self, width: int, height: int) -> np.ndarray:
+        """Devuelve los 4 vértices (x, y) del trapecio ROI para la resolución dada."""
+        y_top = max(0, min(height - 2, int(round(height * self._roi_top_y))))
+        y_bot = max(y_top + 1, min(height - 1, int(round(height * self._roi_bot_y))))
+        top_half = (width * self._roi_top_w) / 2.0
+        bot_half = (width * self._roi_bot_w) / 2.0
+        cx = width / 2.0
+        pts = np.array(
+            [
+                [int(round(max(0.0, cx - top_half))), y_top],
+                [int(round(min(width - 1.0, cx + top_half))), y_top],
+                [int(round(min(width - 1.0, cx + bot_half))), y_bot],
+                [int(round(max(0.0, cx - bot_half))), y_bot],
+            ],
+            dtype=np.int32,
+        )
+        return pts
+
+    def segment(self, bgr: np.ndarray, *, frame_key: str) -> PaintSegmentationResult:
+        _ = frame_key
+        if bgr.size == 0 or bgr.shape[0] < 16 or bgr.shape[1] < 16:
+            empty = np.zeros((self._out_h, self._out_w), dtype=np.uint8)
+            compressed, mask_sha, out_w, out_h = compress_mask(empty)
+            return PaintSegmentationResult(
+                mask_width=out_w,
+                mask_height=out_h,
+                mask_zlib=compressed,
+                mask_sha256=mask_sha,
+                edge_line_continuity_pct=0.0,
+                center_line_continuity_pct=0.0,
+                other_marking_continuity_pct=0.0,
+                estimation_note=CLASSIC_PAINT_ESTIMATION_NOTE,
+            )
+
+        work_w, work_h = 640, 360
+        work = cv2.resize(bgr, (work_w, work_h), interpolation=cv2.INTER_AREA)
+        # Suavizado leve para atenuar grano de árido/asfalto sin borrar trazos de pintura
+        smooth = cv2.GaussianBlur(work, (5, 3), 0)
+
+        poly = self.roi_polygon_px(work_w, work_h)
+        roi_mask = np.zeros((work_h, work_w), dtype=np.uint8)
+        cv2.fillConvexPoly(roi_mask, poly, 255)
+        roi_bool = roi_mask > 0
+
+        lab = cv2.cvtColor(smooth, cv2.COLOR_BGR2LAB)
+        hsv = cv2.cvtColor(smooth, cv2.COLOR_BGR2HSV)
+        l_chan, a_chan, b_chan = cv2.split(lab)
+        h_chan, s_chan, v_chan = cv2.split(hsv)
+
+        # Realce local con CLAHE + Top-Hat sobre imagen suavizada: suprime grano y banquina
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        l_clahe = clahe.apply(l_chan)
+
+        # Kernel horizontal (27x3) y vertical (3x25) preservan trazos longitudinales y transversales
+        k_horiz = cv2.getStructuringElement(cv2.MORPH_RECT, (27, 3))
+        k_vert = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 25))
+        tophat_raw_h = cv2.morphologyEx(l_chan, cv2.MORPH_TOPHAT, k_horiz)
+        tophat_raw_v = cv2.morphologyEx(l_chan, cv2.MORPH_TOPHAT, k_vert)
+        tophat_clahe_h = cv2.morphologyEx(l_clahe, cv2.MORPH_TOPHAT, k_horiz)
+
+        ridge_raw = np.maximum(tophat_raw_h, tophat_raw_v).astype(np.float32)
+        ridge_clahe = tophat_clahe_h.astype(np.float32)
+
+        b_float = b_chan.astype(np.float32)
+        b_tophat = cv2.morphologyEx(b_chan, cv2.MORPH_TOPHAT, k_horiz).astype(np.float32)
+
+        # 1. Máscara amarilla (eje central)
+        yellow_mask = (
+            roi_bool
+            & (h_chan >= 14)
+            & (h_chan <= 36)
+            & (s_chan >= self._yellow_min_sat)
+            & (v_chan >= 55)
+            & (
+                (b_float >= float(self._yellow_min_b))
+                | ((b_float >= 138.0) & (b_tophat >= 10.0))
+            )
+            & ((ridge_raw >= 6.0) | (ridge_clahe >= 8.0) | (b_tophat >= 10.0))
+        )
+
+        # 2. Máscara blanca adaptativa: CLAHE refuerza solo zonas oscuras de sombra (L < 120)
+        a_diff = np.abs(a_chan.astype(np.float32) - 128.0)
+        b_neutral = np.abs(b_float - 128.0)
+        white_contrast_ok = (ridge_raw >= self._white_delta_l) | (
+            (l_chan < 120) & (ridge_clahe >= (self._white_delta_l + 6.0)) & (l_clahe >= 115)
+        )
+        white_chroma_ok = (
+            (s_chan <= self._white_max_sat)
+            & (a_diff <= 14.0)
+            & (b_neutral <= 18.0)
+            & (l_clahe >= 115)
+        )
+        white_mask = roi_bool & (~yellow_mask) & white_contrast_ok & white_chroma_ok
+
+        # 3. Limpieza morfológica por canal
+        k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        k_close = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 5))
+        y_u8 = cv2.morphologyEx(
+            yellow_mask.astype(np.uint8) * 255, cv2.MORPH_OPEN, k_open
+        )
+        y_u8 = cv2.morphologyEx(y_u8, cv2.MORPH_CLOSE, k_close)
+        w_u8 = cv2.morphologyEx(
+            white_mask.astype(np.uint8) * 255, cv2.MORPH_OPEN, k_open
+        )
+        w_u8 = cv2.morphologyEx(w_u8, cv2.MORPH_CLOSE, k_close)
+
+        # 4. Separación borde (1) / eje (2) / otras (3) por color y posición lateral en trapecio
+        work_classes = np.zeros((work_h, work_w), dtype=np.uint8)
+        y_top_px = int(poly[0][1])
+        y_bot_px = int(poly[2][1])
+        span_y = max(1.0, float(y_bot_px - y_top_px))
+
+        # Mapa de coordenada lateral normalizada [0..1] dentro del trapecio por fila
+        rows_idx = np.arange(work_h, dtype=np.float32)[:, None]
+        t_row = np.clip((rows_idx - float(y_top_px)) / span_y, 0.0, 1.0)
+        left_x = float(poly[0][0]) + t_row * float(poly[3][0] - poly[0][0])
+        right_x = float(poly[1][0]) + t_row * float(poly[2][0] - poly[1][0])
+        trap_w = np.maximum(1.0, right_x - left_x)
+        cols_idx = np.arange(work_w, dtype=np.float32)[None, :]
+        x_norm = (cols_idx - left_x) / trap_w
+
+        # Filtrar componentes diminutos o partículas de ripio y clasificar por posición
+        num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(w_u8, connectivity=8)
+        for comp_id in range(1, num_labels):
+            area = int(stats[comp_id, cv2.CC_STAT_AREA])
+            if area < 30:
+                continue
+            comp_mask = labels == comp_id
+            comp_w = int(stats[comp_id, cv2.CC_STAT_WIDTH])
+            comp_h = int(stats[comp_id, cv2.CC_STAT_HEIGHT])
+            ys, xs = np.where(comp_mask)
+            mean_x_norm = float(np.mean(x_norm[ys, xs]))
+            mean_trap_w = float(np.mean(trap_w[ys, 0]))
+            bbox_area = max(1, comp_w * comp_h)
+
+            # Marcas transversales anchas y compactas (sendas / pare) -> otras (3)
+            is_transverse = (
+                comp_w > max(36, int(mean_trap_w * 0.18))
+                and comp_w > 2.4 * max(1, comp_h)
+                and (area / bbox_area) >= 0.42
+            )
+            if is_transverse:
+                work_classes[comp_mask] = 3
+            # Bandas laterales -> borde (1)
+            elif mean_x_norm <= 0.30 or mean_x_norm >= 0.64:
+                work_classes[comp_mask] = 1
+            # Banda central -> eje (2)
+            else:
+                work_classes[comp_mask] = 2
+
+        # Amarillo siempre se asigna a eje (clase 2), filtrando partículas diminutas
+        num_y, labels_y, stats_y, _ = cv2.connectedComponentsWithStats(y_u8, connectivity=8)
+        for comp_id in range(1, num_y):
+            if int(stats_y[comp_id, cv2.CC_STAT_AREA]) >= 18:
+                work_classes[labels_y == comp_id] = 2
+
+        # Continuidad visible estimada (%) medida en filas dentro del trapecio ROI
+        roi_slice = work_classes[y_top_px : y_bot_px + 1, :]
+        roi_rows = max(1, roi_slice.shape[0])
+        edge_pct = round(
+            min(100.0, (float((np.sum(roi_slice == 1, axis=1) >= 2).sum()) / roi_rows) * 100.0),
+            2,
+        )
+        center_pct = round(
+            min(100.0, (float((np.sum(roi_slice == 2, axis=1) >= 2).sum()) / roi_rows) * 100.0),
+            2,
+        )
+        other_cols_mask = (np.sum(roi_slice == 3, axis=0) >= 2)
+        other_pct = round(
+            min(100.0, (float(other_cols_mask.sum()) / float(max(1, work_w))) * 100.0),
+            2,
+        )
+
+        out_mask = cv2.resize(
+            work_classes,
+            (self._out_w, self._out_h),
+            interpolation=cv2.INTER_NEAREST,
+        )
+        compressed, mask_sha, out_w, out_h = compress_mask(out_mask)
+        return PaintSegmentationResult(
+            mask_width=out_w,
+            mask_height=out_h,
+            mask_zlib=compressed,
+            mask_sha256=mask_sha,
+            edge_line_continuity_pct=edge_pct,
+            center_line_continuity_pct=center_pct,
+            other_marking_continuity_pct=other_pct,
+            estimation_note=CLASSIC_PAINT_ESTIMATION_NOTE,
+        )
+
+
 def load_paint_segmenter(
     settings: WorkerSettings,
     *,
     requested_model_name: str | None = None,
     requested_model_version: str | None = None,
 ) -> PaintSegmenter:
-    """Devuelve OnnxPaintSegmenter si existe MODEL_PATH_PAINT válido; si no, MockPaintSegmenter."""
-    if requested_model_name == "mock" and not settings.model_path_paint:
+    """Usa OnnxPaintSegmenter si hay MODEL_PATH_PAINT; sino ClassicPaintSegmenter por defecto."""
+    if requested_model_name == "mock_paint" and not settings.model_path_paint:
         return MockPaintSegmenter(model_version=requested_model_version or "0.1.0")
+
+    def _build_classic(fallback_reason: str | None = None) -> ClassicPaintSegmenter:
+        return ClassicPaintSegmenter(
+            roi_top_y_ratio=settings.paint_roi_top_y_ratio,
+            roi_bottom_y_ratio=settings.paint_roi_bottom_y_ratio,
+            roi_top_width_ratio=settings.paint_roi_top_width_ratio,
+            roi_bottom_width_ratio=settings.paint_roi_bottom_width_ratio,
+            white_delta_l=settings.paint_white_delta_l,
+            white_max_sat=settings.paint_white_max_sat,
+            yellow_min_b=settings.paint_yellow_min_b,
+            yellow_min_sat=settings.paint_yellow_min_sat,
+            fallback_reason=fallback_reason,
+        )
 
     if settings.model_path_paint:
         model_file = Path(settings.model_path_paint)
@@ -264,28 +511,20 @@ def load_paint_segmenter(
             try:
                 return OnnxPaintSegmenter(model_file, settings.model_metadata_path_paint)
             except Exception as exc:
-                return MockPaintSegmenter(
-                    model_version="0.1.0",
+                return _build_classic(
                     fallback_reason=(
                         f"No se pudo cargar MODEL_PATH_PAINT={model_file} ({exc}); "
-                        "usando segmentador simulado de pintura."
+                        "usando ClassicPaintSegmenter (umbral de color)."
                     ),
                 )
-        return MockPaintSegmenter(
-            model_version="0.1.0",
+        return _build_classic(
             fallback_reason=(
                 f"No existe MODEL_PATH_PAINT={model_file}; "
-                "usando segmentador simulado de pintura."
+                "usando ClassicPaintSegmenter (umbral de color)."
             ),
         )
 
-    return MockPaintSegmenter(
-        model_version="0.1.0",
-        fallback_reason=(
-            "No hay modelo ONNX de pintura configurado (MODEL_PATH_PAINT vacío); "
-            "usando segmentador simulado de pintura."
-        ),
-    )
+    return _build_classic()
 
 
 def aggregate_paint_segments(
