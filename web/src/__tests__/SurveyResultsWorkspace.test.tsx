@@ -5,6 +5,7 @@ import type { ObservationMapRow } from "@/lib/export";
 
 const mockRpc = vi.fn();
 const mockCreateSignedUrl = vi.fn();
+const mockSetWorkerUrl = vi.hoisted(() => vi.fn());
 
 vi.mock("maplibre-gl", () => {
   const Map = class {
@@ -25,7 +26,8 @@ vi.mock("maplibre-gl", () => {
     Map,
     NavigationControl,
     LngLatBounds,
-    default: { Map, NavigationControl, LngLatBounds },
+    setWorkerUrl: mockSetWorkerUrl,
+    default: { Map, NavigationControl, LngLatBounds, setWorkerUrl: mockSetWorkerUrl },
   };
 });
 
@@ -194,6 +196,9 @@ describe("SurveyResultsWorkspace", () => {
       screen.getAllByText("Resultado simulado – no es una detección real").length,
     ).toBeGreaterThanOrEqual(1);
     expect(screen.getByTestId("results-map-container")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockSetWorkerUrl).toHaveBeenCalledWith("/maplibre-gl-worker.mjs");
+    });
 
     // Filtramos por clase Bache -> queda 1 observación y al validar llama validate_observation
     fireEvent.change(screen.getByLabelText("Filtrar por clase"), {

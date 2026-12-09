@@ -3,6 +3,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { loadMapLibre } from "@/lib/maplibre";
 import type { ObservationMapRow, TrackLineGeoJson } from "@/lib/export";
 
 export const CLASS_COLORS: Record<string, string> = {
@@ -47,7 +48,7 @@ export function ResultsMap({
     let mapInstance: MapLibreMap | null = null;
 
     async function initMap() {
-      const maplibregl = await import("maplibre-gl");
+      const maplibregl = await loadMapLibre();
       if (cancelled || !containerRef.current) return;
 
       const styleUrl =
