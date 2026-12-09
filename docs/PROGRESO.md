@@ -5,7 +5,7 @@
 | Hito | Descripción | Estado | Notas |
 | --- | --- | --- | --- |
 | **1.0** | Base (monorepo, Supabase + PostGIS + RLS, Next.js PWA + Auth, worker skeleton, CI) | Completado | Validado en local; nube diferida a `docs/PENDIENTES_NUBE.md` |
-| **1.1** | Relevamiento y carga (pgTAP + Storage TUS 10 GiB + formulario + disparo) | En progreso | Implementando tests pgTAP y UI de relevamiento y carga |
+| **1.1** | Relevamiento y carga (pgTAP + Storage TUS 10 GiB + formulario + disparo) | Completado | 66 tests pgTAP + prueba TUS con corte/reanudación en Supabase local |
 | **1.2** | Cola y worker (`FOR UPDATE SKIP LOCKED`, leases, reintentos, idempotencia, SHA-256) | Pendiente | — |
 | **1.3** | Fotogramas y GPS (`ffprobe`, GPMF/GPX/NMEA, capítulos GoPro, muestreo 3 m / 1 s, calidad) | Pendiente | — |
 | **1.4** | Detección inicial (`Detector` + `MockDetector` + propuesta/entrenamiento RF-DETR) | Pendiente | Requiere aprobación previa para 1.4(b) |
