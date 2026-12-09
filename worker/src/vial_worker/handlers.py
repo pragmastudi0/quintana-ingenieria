@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -11,6 +12,7 @@ import cv2
 import numpy as np
 
 from vial_worker.config import WorkerSettings
+from vial_worker.detector import load_detector
 from vial_worker.gps import (
     GpsPoint,
     InterpolatedPosition,
@@ -24,6 +26,11 @@ from vial_worker.gps import (
     haversine_meters,
     interpolate_position,
     parse_gpx,
+)
+from vial_worker.grouping import (
+    FrameDetectionInput,
+    detection_bbox_json,
+    group_consecutive_detections,
 )
 from vial_worker.media import (
     extract_frames_at_timestamps,
@@ -44,6 +51,7 @@ from vial_worker.storage import (
     download_and_hash_video,
     save_local_frame,
     sha256_bytes,
+    upload_evidence_frame,
     wait_with_abort,
 )
 
@@ -597,29 +605,211 @@ def handle_detect_defects(
     settings: WorkerSettings,
     is_aborted: Callable[[], bool],
 ) -> None:
-    """Stub hasta Hito 1.4: registra 'Paso no implementado todavía' y limpia video/GPX pesados."""
+    """Detecta deterioros por tramo, agrupa consecutivos y sube solo fotogramas evidencia."""
     _check_aborted(is_aborted)
     if not wait_with_abort(settings.simulate_step_delay_seconds, is_aborted):
         raise JobCancelledError("Trabajo interrumpido durante detección")
 
     run_id = str(job["run_id"])
     seg_idx = int(job["segment_index"])
-    remaining = queue.count_pending_jobs(run_id, job["id"])
+    run = queue.get_run_record(run_id)
+    video = queue.get_video_record(job["video_id"])
 
-    queue.mark_job_not_implemented(
-        job["id"],
-        settings.worker_id,
-        f"Paso no implementado todavía: detección automática en tramo {seg_idx} (Hito 1.4)",
+    seg_start = float(job.get("segment_start_seconds") or 0.0)
+    raw_end = job.get("segment_end_seconds")
+    seg_end = float(raw_end) if raw_end is not None else None
+    is_final_segment = seg_end is None or (
+        video.duration_seconds is not None and seg_end >= float(video.duration_seconds) - 0.1
     )
 
+    start_ms = int(round(seg_start * 1000))
+    end_ms = None if is_final_segment else int(round(seg_end * 1000))
+
+    detector = load_detector(
+        settings,
+        requested_model_name=run.model_name,
+        requested_model_version=run.model_version,
+    )
+    det_meta = detector.metadata
+
+    if seg_idx == 0 and det_meta.fallback_reason:
+        queue.log_event(
+            org_id=job["org_id"],
+            run_id=run_id,
+            job_id=job["id"],
+            from_status="procesando",
+            to_status="procesando",
+            message=det_meta.fallback_reason,
+            metadata={"detector_mode": "mock", "fallback": True},
+        )
+
+    segment_frames = queue.list_run_frames_for_segment(run_id, start_ms, end_ms)
+    frame_inputs: list[FrameDetectionInput] = []
+    t_det_start = time.monotonic()
+
+    for seq_idx, row in enumerate(segment_frames):
+        _check_aborted(is_aborted)
+        ts_ms = int(row["timestamp_ms"])
+        local_jpeg = Path(settings.worker_cache_dir) / "frames" / run_id / f"frame_{ts_ms:010d}.jpg"
+        if not local_jpeg.is_file():
+            continue
+        bgr = cv2.imdecode(np.fromfile(str(local_jpeg), dtype=np.uint8), cv2.IMREAD_COLOR)
+        if bgr is None:
+            continue
+
+        frame_key = f"{video.id}:{row['sha256']}:{seg_idx}:{seq_idx}"
+        if det_meta.is_simulated:
+            # Clave secuencial determinista para agrupar bursts simulados en prueba local
+            frame_key = f"{video.id}:{row['frame_index']}:{seq_idx}"
+
+        detections = detector.detect(bgr, frame_key=frame_key)
+        frame_inputs.append(
+            FrameDetectionInput(
+                frame_id=row["id"],
+                frame_index=int(row["frame_index"]),
+                timestamp_ms=ts_ms,
+                survey_timestamp_ms=int(row["survey_timestamp_ms"]),
+                storage_path=row["storage_path"],
+                sha256=row["sha256"],
+                width=int(row["width"] or bgr.shape[1]),
+                height=int(row["height"] or bgr.shape[0]),
+                lat=float(row["lat"]) if row["lat"] is not None else None,
+                lon=float(row["lon"]) if row["lon"] is not None else None,
+                chainage_km=(
+                    float(row["chainage_km"]) if row["chainage_km"] is not None else None
+                ),
+                chainage_is_estimated=bool(row["chainage_is_estimated"]),
+                position_confidence=row["position_confidence"],
+                captured_at=row["captured_at"],
+                blur_score=float(row["blur_score"] or 0.0),
+                detections=detections,
+            )
+        )
+
+    grouped = group_consecutive_detections(
+        frame_inputs,
+        max_distance_m=settings.group_max_distance_meters,
+        max_frame_gap=settings.group_max_frame_gap,
+        max_time_gap_ms=settings.group_max_time_gap_ms,
+    )
+
+    service_key = settings.supabase_service_role_key.get_secret_value()
+    uploaded_frame_ids: set[str] = set()
+    obs_rows: list[dict[str, Any]] = []
+    det_counter_by_frame: dict[str, int] = {}
+
+    for group in grouped:
+        _check_aborted(is_aborted)
+        rep = group.representative_frame
+        rep_id_str = str(rep.frame_id)
+        if rep_id_str not in uploaded_frame_ids:
+            local_jpeg = (
+                Path(settings.worker_cache_dir)
+                / "frames"
+                / run_id
+                / f"frame_{rep.timestamp_ms:010d}.jpg"
+            )
+            if local_jpeg.is_file():
+                upload_evidence_frame(
+                    supabase_url=settings.supabase_url,
+                    service_role_key=service_key,
+                    storage_path=rep.storage_path,
+                    jpeg_bytes=local_jpeg.read_bytes(),
+                )
+                queue.mark_frame_uploaded_evidence(rep.frame_id)
+            uploaded_frame_ids.add(rep_id_str)
+
+        det_idx = det_counter_by_frame.get(rep_id_str, 0)
+        det_counter_by_frame[rep_id_str] = det_idx + 1
+        det = group.detection
+
+        obs_rows.append(
+            {
+                "org_id": video.org_id,
+                "survey_id": video.survey_id,
+                "video_id": video.id,
+                "run_id": run_id,
+                "frame_id": rep.frame_id,
+                "detection_index": det_idx,
+                "indicator_group": det.indicator_group,
+                "class_code": det.class_code,
+                "proposed_severity": det.proposed_severity,
+                "confidence": det.confidence,
+                "bbox": detection_bbox_json(det),
+                "metrics": {
+                    "rdd_code": det.rdd_code,
+                    "grouped_frames_count": group.grouped_frames_count,
+                    "is_simulated": det_meta.is_simulated,
+                    "timestamp_ms": rep.timestamp_ms,
+                    "frame_width": rep.width,
+                    "frame_height": rep.height,
+                },
+                "lon": rep.lon,
+                "lat": rep.lat,
+                "chainage_km": rep.chainage_km,
+                "chainage_is_estimated": True,
+                "position_confidence": rep.position_confidence,
+                "observed_at": rep.captured_at,
+                "model_name": det_meta.model_name,
+                "model_version": det_meta.model_version,
+            }
+        )
+
+    inserted_obs = queue.insert_observations(obs_rows)
+    elapsed_ms = max(1, int(round((time.monotonic() - t_det_start) * 1000)))
+    total_obs_count = queue.update_run_detection_metrics(
+        run_id,
+        segment_index=seg_idx,
+        model_name=det_meta.model_name,
+        model_version=det_meta.model_version,
+        license_status=det_meta.license_status,
+        processing_ms_delta=elapsed_ms,
+        detector_mode="simulated" if det_meta.is_simulated else "onnx",
+        detector_notice=det_meta.fallback_reason,
+    )
+
+    remaining = queue.count_pending_jobs(run_id, job["id"])
     if remaining == 0:
-        video = queue.get_video_record(job["video_id"])
+        queue.log_event(
+            org_id=job["org_id"],
+            run_id=run_id,
+            job_id=job["id"],
+            from_status="procesando",
+            to_status="analisis_geoespacial",
+            message="Consolidando observaciones agrupadas e índices geoespaciales",
+        )
+        completion_note = (
+            f"Tramo {seg_idx} completado; sin observaciones detectadas en la corrida."
+            if total_obs_count == 0
+            else (
+                f"Tramo {seg_idx} completado; {total_obs_count} observación(es) "
+                "lista(s) para revisión profesional."
+            )
+        )
+        queue.complete_job(
+            job["id"],
+            settings.worker_id,
+            next_jobs=[],
+            run_status="revision_pendiente",
+            event_message=completion_note,
+        )
         cleanup_video_cache(
             settings.worker_cache_dir,
             sha256=video.sha256,
             video_id=str(video.id),
             run_id=run_id,
-            remove_local_frames=False,
+            remove_local_frames=True,
+        )
+    else:
+        queue.complete_job(
+            job["id"],
+            settings.worker_id,
+            next_jobs=[],
+            run_status="procesando",
+            event_message=(
+                f"Tramo {seg_idx} analizado: {inserted_obs} observación(es) agrupada(s) "
+                f"({len(uploaded_frame_ids)} evidencia(s) subida(s))."
+            ),
         )
 
 

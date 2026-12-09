@@ -31,6 +31,8 @@ export interface GpsQualitySummary {
   discarded_stopped?: number;
   local_frames_bytes?: number;
   uploaded_evidence_bytes?: number;
+  detector_mode?: string;
+  detector_notice?: string | null;
   segments?: Record<string, SegmentQualityStats>;
 }
 
@@ -45,6 +47,9 @@ export interface ExistingRunRow {
   status: string;
   frames_extracted?: number;
   frames_discarded?: number;
+  detections_count?: number;
+  processing_ms_total?: number | null;
+  avg_ms_per_frame?: number | null;
   quality_summary?: GpsQualitySummary | null;
   started_at: string | null;
   completed_at: string | null;
@@ -394,7 +399,7 @@ export function ProcessingRunsPanel({
                       {quality.discarded_exposure ?? 0} exposición ·{" "}
                       {quality.discarded_stopped ?? 0} detenido
                     </div>
-                    <div className="sm:col-span-2 md:col-span-3">
+                    <div>
                       <span className="font-medium text-[#162328]">
                         Espacio ocupado:
                       </span>{" "}
@@ -402,6 +407,25 @@ export function ProcessingRunsPanel({
                       · Bucket survey-frames:{" "}
                       {formatMegabytes(quality.uploaded_evidence_bytes)}
                     </div>
+                    {run.detections_count !== undefined && (
+                      <div className="sm:col-span-2 md:col-span-3">
+                        <span className="font-medium text-[#162328]">
+                          Observaciones agrupadas:
+                        </span>{" "}
+                        {run.detections_count === 0
+                          ? "0 observaciones detectadas"
+                          : `${run.detections_count} observación(es)`}
+                        {run.avg_ms_per_frame !== null &&
+                        run.avg_ms_per_frame !== undefined
+                          ? ` · ${run.avg_ms_per_frame} ms/fotograma`
+                          : ""}
+                      </div>
+                    )}
+                    {quality.detector_notice && (
+                      <div className="text-amber-900 sm:col-span-2 md:col-span-3">
+                        <strong>Aviso detector:</strong> {quality.detector_notice}
+                      </div>
+                    )}
                   </div>
                   {segmentEntries.length > 0 && (
                     <div className="mt-2 border-t border-[#ECE8DF] pt-2 text-[11px] text-[#526066]">

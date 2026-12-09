@@ -54,6 +54,21 @@ class SurveyRecord:
     quality_config: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class RunRecord:
+    id: UUID
+    org_id: UUID
+    survey_id: UUID
+    video_id: UUID
+    model_name: str
+    model_version: str
+    license_status: str
+    is_simulated: bool
+    status: str
+    frames_extracted: int
+    quality_summary: dict[str, Any]
+
+
 class QueueClient:
     """Acceso transaccional a la cola PostgreSQL y trazabilidad del worker."""
 
@@ -510,6 +525,261 @@ class QueueClient:
                 )
             conn.commit()
             return updated_summary
+
+    def get_run_record(self, run_id: UUID | str) -> RunRecord:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select
+                      id, org_id, survey_id, video_id, model_name, model_version,
+                      license_status, is_simulated, status, frames_extracted, quality_summary
+                    from public.processing_runs
+                    where id = %s::uuid
+                    """,
+                    (str(run_id),),
+                )
+                row = cur.fetchone()
+            if not row:
+                raise RuntimeError(f"Corrida {run_id} no encontrada")
+            return RunRecord(
+                id=row["id"],
+                org_id=row["org_id"],
+                survey_id=row["survey_id"],
+                video_id=row["video_id"],
+                model_name=row["model_name"],
+                model_version=row["model_version"],
+                license_status=row["license_status"],
+                is_simulated=bool(row["is_simulated"]),
+                status=row["status"],
+                frames_extracted=int(row["frames_extracted"] or 0),
+                quality_summary=dict(row["quality_summary"] or {}),
+            )
+
+    def list_run_frames_for_segment(
+        self,
+        run_id: UUID | str,
+        start_ms: int,
+        end_ms: int | None,
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                if end_ms is None:
+                    cur.execute(
+                        """
+                        select
+                          id, org_id, survey_id, video_id, run_id, frame_index,
+                          timestamp_ms, survey_timestamp_ms, storage_path, sha256,
+                          width, height, chainage_km::float as chainage_km,
+                          chainage_is_estimated, position_confidence,
+                          blur_score::float as blur_score,
+                          captured_at,
+                          extensions.ST_Y(geom) as lat,
+                          extensions.ST_X(geom) as lon
+                        from public.video_frames
+                        where run_id = %s::uuid
+                          and timestamp_ms >= %s
+                        order by timestamp_ms asc
+                        """,
+                        (str(run_id), start_ms),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        select
+                          id, org_id, survey_id, video_id, run_id, frame_index,
+                          timestamp_ms, survey_timestamp_ms, storage_path, sha256,
+                          width, height, chainage_km::float as chainage_km,
+                          chainage_is_estimated, position_confidence,
+                          blur_score::float as blur_score,
+                          captured_at,
+                          extensions.ST_Y(geom) as lat,
+                          extensions.ST_X(geom) as lon
+                        from public.video_frames
+                        where run_id = %s::uuid
+                          and timestamp_ms >= %s
+                          and timestamp_ms < %s
+                        order by timestamp_ms asc
+                        """,
+                        (str(run_id), start_ms, end_ms),
+                    )
+                return list(cur.fetchall())
+
+    def mark_frame_uploaded_evidence(self, frame_id: UUID | str) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    update public.video_frames
+                    set is_uploaded_evidence = true
+                    where id = %s::uuid
+                    """,
+                    (str(frame_id),),
+                )
+            conn.commit()
+
+    def insert_observations(self, rows: list[dict[str, Any]]) -> int:
+        if not rows:
+            return 0
+        inserted = 0
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                for row in rows:
+                    cur.execute(
+                        """
+                        insert into public.observations (
+                          org_id, survey_id, video_id, run_id, frame_id,
+                          detection_index, indicator_group, class_code,
+                          proposed_severity, confidence, bbox, metrics,
+                          geom, chainage_km, chainage_is_estimated,
+                          position_confidence, observed_at,
+                          model_name, model_version
+                        )
+                        values (
+                          %s::uuid, %s::uuid, %s::uuid, %s::uuid, %s::uuid,
+                          %s, %s, %s,
+                          %s, %s, %s::jsonb, %s::jsonb,
+                          case
+                            when %s::double precision is not null
+                              and %s::double precision is not null
+                              then extensions.ST_SetSRID(extensions.ST_MakePoint(%s, %s), 4326)
+                            else null
+                          end,
+                          %s, %s,
+                          %s, %s,
+                          %s, %s
+                        )
+                        on conflict (run_id, frame_id, detection_index) do nothing
+                        """,
+                        (
+                            str(row["org_id"]),
+                            str(row["survey_id"]),
+                            str(row["video_id"]),
+                            str(row["run_id"]),
+                            str(row["frame_id"]),
+                            int(row["detection_index"]),
+                            row["indicator_group"],
+                            row["class_code"],
+                            row["proposed_severity"],
+                            float(row["confidence"]),
+                            json.dumps(row["bbox"]),
+                            json.dumps(row["metrics"], default=_json_default),
+                            row["lon"],
+                            row["lat"],
+                            row["lon"],
+                            row["lat"],
+                            row["chainage_km"],
+                            bool(row.get("chainage_is_estimated", True)),
+                            row["position_confidence"],
+                            row["observed_at"],
+                            row["model_name"],
+                            row["model_version"],
+                        ),
+                    )
+                    inserted += cur.rowcount
+            conn.commit()
+        return inserted
+
+    def update_run_detection_metrics(
+        self,
+        run_id: UUID | str,
+        *,
+        segment_index: int,
+        model_name: str,
+        model_version: str,
+        license_status: str,
+        processing_ms_delta: int,
+        detector_mode: str,
+        detector_notice: str | None,
+    ) -> int:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select quality_summary, frames_extracted
+                    from public.processing_runs
+                    where id = %s::uuid
+                    for update
+                    """,
+                    (str(run_id),),
+                )
+                row = cur.fetchone()
+                if not row:
+                    raise RuntimeError(f"Corrida {run_id} no encontrada")
+
+                summary: dict[str, Any] = dict(row["quality_summary"] or {})
+                det_segments: dict[str, Any] = dict(summary.get("detection_segments") or {})
+                det_segments[str(segment_index)] = int(processing_ms_delta)
+                total_ms = sum(int(v) for v in det_segments.values())
+
+                frames_extracted = int(row["frames_extracted"] or 0)
+                avg_ms = (
+                    round(total_ms / frames_extracted, 2) if frames_extracted > 0 else None
+                )
+
+                cur.execute(
+                    """
+                    select count(*)::int as obs_cnt
+                    from public.observations
+                    where run_id = %s::uuid
+                    """,
+                    (str(run_id),),
+                )
+                obs_cnt = int((cur.fetchone() or {}).get("obs_cnt") or 0)
+
+                cur.execute(
+                    """
+                    select
+                      coalesce(
+                        sum(file_size_bytes) filter (where not is_uploaded_evidence), 0
+                      )::bigint as local_bytes,
+                      coalesce(
+                        sum(file_size_bytes) filter (where is_uploaded_evidence), 0
+                      )::bigint as uploaded_bytes
+                    from public.video_frames
+                    where run_id = %s::uuid
+                    """,
+                    (str(run_id),),
+                )
+                byte_row = cur.fetchone() or {}
+                local_bytes = int(byte_row.get("local_bytes") or 0)
+                uploaded_bytes = int(byte_row.get("uploaded_bytes") or 0)
+
+                updated_summary = {
+                    **summary,
+                    "detection_segments": det_segments,
+                    "detector_mode": detector_mode,
+                    "detector_notice": detector_notice,
+                    "local_frames_bytes": local_bytes,
+                    "uploaded_evidence_bytes": uploaded_bytes,
+                }
+
+                cur.execute(
+                    """
+                    update public.processing_runs
+                    set
+                      model_name = %s,
+                      model_version = %s,
+                      license_status = %s,
+                      detections_count = %s,
+                      processing_ms_total = %s,
+                      avg_ms_per_frame = %s,
+                      quality_summary = %s::jsonb
+                    where id = %s::uuid
+                    """,
+                    (
+                        model_name,
+                        model_version,
+                        license_status,
+                        obs_cnt,
+                        total_ms,
+                        avg_ms,
+                        json.dumps(updated_summary, default=_json_default),
+                        str(run_id),
+                    ),
+                )
+            conn.commit()
+            return obs_cnt
 
     def is_run_cancelled(self, run_id: UUID | str) -> bool:
         with self._connect() as conn:

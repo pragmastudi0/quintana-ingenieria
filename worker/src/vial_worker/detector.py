@@ -1,0 +1,306 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+import onnxruntime as ort
+
+from vial_worker.config import WorkerSettings
+
+# Primer modelo entrenado (Hito 1.4): estrictamente D00, D10, D20 y D40 (nada de parche).
+RDD_TO_INDICATOR: dict[str, tuple[str, str]] = {
+    "D00": ("fisura_longitudinal", "fisuras"),
+    "D10": ("fisura_transversal", "fisuras"),
+    "D20": ("piel_de_cocodrilo", "fisuras"),
+    "D40": ("bache", "baches"),
+}
+
+_FORBIDDEN_LICENSE_TOKENS = ("agpl", "non-commercial", "nc-", "by-nc")
+
+
+@dataclass(frozen=True)
+class Detection:
+    rdd_code: str
+    class_code: str
+    indicator_group: str
+    confidence: float
+    bbox_xyxy: tuple[int, int, int, int]
+    proposed_severity: str
+
+
+@dataclass(frozen=True)
+class DetectorMetadata:
+    model_name: str
+    model_version: str
+    license_status: str
+    is_simulated: bool
+    classes: tuple[str, ...]
+    confidence_threshold: float
+    license_name: str
+    fallback_reason: str | None = None
+
+
+class Detector(ABC):
+    """Interfaz única e intercambiable de detección sobre un fotograma BGR."""
+
+    @property
+    @abstractmethod
+    def metadata(self) -> DetectorMetadata:
+        raise NotImplementedError
+
+    @abstractmethod
+    def detect(self, bgr: np.ndarray, *, frame_key: str) -> list[Detection]:
+        raise NotImplementedError
+
+
+def _severity_for_confidence(confidence: float, rdd_code: str) -> str:
+    if rdd_code == "D40" and confidence >= 0.78:
+        return "alta"
+    if confidence >= 0.85:
+        return "alta"
+    if confidence >= 0.68:
+        return "media"
+    return "baja"
+
+
+class MockDetector(Detector):
+    """Detector determinista simulado; nunca genera resultados reales ni clase parche."""
+
+    def __init__(
+        self,
+        *,
+        model_version: str = "0.1.0",
+        confidence_threshold: float = 0.50,
+        fallback_reason: str | None = None,
+    ) -> None:
+        self._metadata = DetectorMetadata(
+            model_name="mock",
+            model_version=model_version,
+            license_status="simulated",
+            is_simulated=True,
+            classes=tuple(RDD_TO_INDICATOR.keys()),
+            confidence_threshold=confidence_threshold,
+            license_name="Simulated (MockDetector)",
+            fallback_reason=fallback_reason,
+        )
+
+    @property
+    def metadata(self) -> DetectorMetadata:
+        return self._metadata
+
+    def detect(self, bgr: np.ndarray, *, frame_key: str) -> list[Detection]:
+        height, width = bgr.shape[:2]
+        if width <= 4 or height <= 4:
+            return []
+
+        digest = hashlib.sha256(frame_key.encode("utf-8")).digest()
+        seq_idx: int | None = None
+        if ":" in frame_key:
+            tail = frame_key.rsplit(":", 1)[-1]
+            if tail.isdigit():
+                seq_idx = int(tail)
+
+        selector = seq_idx if seq_idx is not None else digest[0]
+        slot = selector % 8
+
+        # Ventanas consecutivas (1,2) y (4,5) permiten probar el agrupamiento determinista
+        if slot in (1, 2):
+            rdd_code = "D00"
+        elif slot in (4, 5):
+            cycle = ("D10", "D20", "D40")
+            bucket = (selector // 8) % len(cycle)
+            rdd_code = cycle[bucket]
+        else:
+            return []
+
+        class_code, indicator_group = RDD_TO_INDICATOR[rdd_code]
+        conf_jitter = (digest[1] % 22) / 100.0
+        confidence = round(min(0.95, 0.70 + conf_jitter), 4)
+        if confidence < self._metadata.confidence_threshold:
+            return []
+
+        # Caja determinista dentro del tercio inferior/central (zona de calzada)
+        x1 = int(width * (0.20 + (digest[2] % 25) / 100.0))
+        y1 = int(height * (0.48 + (digest[3] % 18) / 100.0))
+        box_w = max(24, int(width * (0.18 + (digest[4] % 12) / 100.0)))
+        box_h = max(20, int(height * (0.14 + (digest[5] % 10) / 100.0)))
+        x2 = min(width - 1, x1 + box_w)
+        y2 = min(height - 1, y1 + box_h)
+
+        return [
+            Detection(
+                rdd_code=rdd_code,
+                class_code=class_code,
+                indicator_group=indicator_group,
+                confidence=confidence,
+                bbox_xyxy=(x1, y1, x2, y2),
+                proposed_severity=_severity_for_confidence(confidence, rdd_code),
+            )
+        ]
+
+
+class OnnxDetector(Detector):
+    """Detector real sobre ONNX Runtime (CPU) configurado vía MODEL_PATH + metadata JSON."""
+
+    def __init__(
+        self,
+        model_path: str | Path,
+        metadata_path: str | Path | None = None,
+    ) -> None:
+        mpath = Path(model_path)
+        if not mpath.is_file():
+            raise FileNotFoundError(f"No se encontró el modelo ONNX en {mpath}")
+
+        meta_path = Path(metadata_path) if metadata_path else mpath.with_suffix(".json")
+        if not meta_path.is_file():
+            raise FileNotFoundError(
+                f"Falta el archivo de metadatos del modelo ONNX en {meta_path}"
+            )
+
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        license_name = str(meta.get("license") or meta.get("license_name") or "").strip()
+        lower_lic = license_name.lower()
+        if any(tok in lower_lic for tok in _FORBIDDEN_LICENSE_TOKENS):
+            raise ValueError(
+                f"Licencia no permitida para modelo ONNX: {license_name}"
+            )
+
+        raw_classes = list(meta.get("classes") or [])
+        if not raw_classes:
+            raise ValueError("El archivo de metadatos del modelo debe definir 'classes'")
+        allowed_classes: list[str] = []
+        for cls_name in raw_classes:
+            code = str(cls_name).strip().upper()
+            if code in RDD_TO_INDICATOR:
+                allowed_classes.append(code)
+            elif code == "PARCHE":
+                continue
+        if not allowed_classes:
+            raise ValueError(
+                "El modelo ONNX no contiene ninguna clase válida de Etapa 1 (D00, D10, D20, D40)"
+            )
+
+        self._raw_classes = [str(c).strip().upper() for c in raw_classes]
+        self._input_size = tuple(int(v) for v in (meta.get("input_size") or [640, 640]))[:2]
+        threshold = float(meta.get("confidence_threshold", 0.35))
+        lic_status = str(meta.get("license_status") or "internal_review")
+        if lic_status not in ("internal_review", "verified"):
+            lic_status = "internal_review"
+
+        self._metadata = DetectorMetadata(
+            model_name=str(meta.get("model_name") or mpath.stem),
+            model_version=str(meta.get("model_version") or "0.1.0"),
+            license_status=lic_status,
+            is_simulated=False,
+            classes=tuple(allowed_classes),
+            confidence_threshold=threshold,
+            license_name=license_name or "Apache-2.0 / internal_review",
+        )
+        self._session = ort.InferenceSession(
+            str(mpath),
+            providers=["CPUExecutionProvider"],
+        )
+        self._input_name = self._session.get_inputs()[0].name
+
+    @property
+    def metadata(self) -> DetectorMetadata:
+        return self._metadata
+
+    def detect(self, bgr: np.ndarray, *, frame_key: str) -> list[Detection]:
+        _ = frame_key
+        orig_h, orig_w = bgr.shape[:2]
+        if orig_w <= 0 or orig_h <= 0:
+            return []
+
+        in_h, in_w = self._input_size
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        resized = cv2.resize(rgb, (in_w, in_h), interpolation=cv2.INTER_LINEAR)
+        tensor = (resized.astype(np.float32) / 255.0).transpose(2, 0, 1)[None, ...]
+
+        outputs = self._session.run(None, {self._input_name: tensor})
+        if not outputs:
+            return []
+
+        raw = np.asarray(outputs[0], dtype=np.float32)
+        if raw.ndim == 3 and raw.shape[0] == 1:
+            raw = raw[0]
+        if raw.ndim != 2 or raw.shape[1] < 6:
+            return []
+
+        detections: list[Detection] = []
+        for row in raw:
+            x1_raw, y1_raw, x2_raw, y2_raw, score_raw, cls_raw = (float(v) for v in row[:6])
+            if score_raw < self._metadata.confidence_threshold or score_raw > 1.0:
+                continue
+            cls_idx = int(round(cls_raw))
+            if cls_idx < 0 or cls_idx >= len(self._raw_classes):
+                continue
+            rdd_code = self._raw_classes[cls_idx]
+            if rdd_code not in RDD_TO_INDICATOR:
+                continue
+
+            # Soporta coordenadas normalizadas [0..1] o en espacio de entrada [0..in_w/in_h]
+            normalized = max(abs(x1_raw), abs(y1_raw), abs(x2_raw), abs(y2_raw)) <= 1.5
+            scale_x = float(orig_w) if normalized else float(orig_w) / float(in_w)
+            scale_y = float(orig_h) if normalized else float(orig_h) / float(in_h)
+
+            x1 = max(0, min(orig_w - 1, int(round(x1_raw * scale_x))))
+            y1 = max(0, min(orig_h - 1, int(round(y1_raw * scale_y))))
+            x2 = max(x1 + 1, min(orig_w, int(round(x2_raw * scale_x))))
+            y2 = max(y1 + 1, min(orig_h, int(round(y2_raw * scale_y))))
+
+            class_code, indicator_group = RDD_TO_INDICATOR[rdd_code]
+            conf = round(score_raw, 4)
+            detections.append(
+                Detection(
+                    rdd_code=rdd_code,
+                    class_code=class_code,
+                    indicator_group=indicator_group,
+                    confidence=conf,
+                    bbox_xyxy=(x1, y1, x2, y2),
+                    proposed_severity=_severity_for_confidence(conf, rdd_code),
+                )
+            )
+        return detections
+
+
+def load_detector(
+    settings: WorkerSettings,
+    *,
+    requested_model_name: str | None = None,
+    requested_model_version: str | None = None,
+) -> Detector:
+    """Devuelve OnnxDetector si hay MODEL_PATH válido y no se pidió mock; sino MockDetector."""
+    if requested_model_name == "mock":
+        return MockDetector(model_version=requested_model_version or "0.1.0")
+
+    if settings.model_path:
+        model_file = Path(settings.model_path)
+        if model_file.is_file():
+            try:
+                return OnnxDetector(model_file, settings.model_metadata_path)
+            except Exception as exc:
+                return MockDetector(
+                    model_version="0.1.0",
+                    fallback_reason=(
+                        f"No se pudo cargar modelo ONNX en {model_file} ({exc}); "
+                        "usando detector simulado."
+                    ),
+                )
+        return MockDetector(
+            model_version="0.1.0",
+            fallback_reason=(
+                f"No existe MODEL_PATH={model_file}; la corrida usa detector simulado."
+            ),
+        )
+
+    reason = (
+        "No hay modelo ONNX configurado (MODEL_PATH vacío); "
+        "la corrida usa detector simulado."
+    )
+    return MockDetector(model_version="0.1.0", fallback_reason=reason)

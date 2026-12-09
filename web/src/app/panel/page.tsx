@@ -15,9 +15,9 @@ const MILESTONES = [
   { id: "1.0", title: "Base, PWA, Auth y PostGIS", status: "Completado" },
   { id: "1.1", title: "Relevamiento y carga TUS reanudable", status: "Completado" },
   { id: "1.2", title: "Cola PostgreSQL y worker Docker", status: "Completado" },
-  { id: "1.3", title: "Fotogramas, capítulos GoPro y GPS", status: "Activo" },
-  { id: "1.4", title: "Detección inicial (Mock + RF-DETR)", status: "Próximo" },
-  { id: "1.5", title: "Galería, mapa MapLibre y validación", status: "Pendiente" },
+  { id: "1.3", title: "Fotogramas, capítulos GoPro y GPS", status: "Completado" },
+  { id: "1.4", title: "Detección inicial (Mock + ONNX)", status: "Completado" },
+  { id: "1.5", title: "Galería, mapa MapLibre y validación", status: "Activo" },
 ];
 
 export default async function PanelPage() {

@@ -36,3 +36,10 @@ class WorkerSettings(BaseSettings):
     max_overexposed_ratio: float = Field(default=0.35, ge=0.0, le=1.0)
     visual_stopped_mad_threshold: float = Field(default=2.0, ge=0.0)
     jpeg_quality: int = Field(default=95, ge=50, le=100)
+
+    # Parámetros de detección y agrupamiento (Hito 1.4)
+    model_path: str | None = None
+    model_metadata_path: str | None = None
+    group_max_distance_meters: float = Field(default=12.0, ge=0.0)
+    group_max_frame_gap: int = Field(default=2, ge=0)
+    group_max_time_gap_ms: int = Field(default=5000, ge=0)

@@ -1,0 +1,207 @@
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+import onnx
+from onnx import TensorProto, helper
+
+from vial_worker.config import WorkerSettings
+from vial_worker.detector import (
+    RDD_TO_INDICATOR,
+    Detection,
+    MockDetector,
+    OnnxDetector,
+    load_detector,
+)
+from vial_worker.grouping import FrameDetectionInput, group_consecutive_detections
+
+
+def _dummy_bgr(width: int = 320, height: int = 240) -> np.ndarray:
+    return np.zeros((height, width, 3), dtype=np.uint8)
+
+
+def test_mock_detector_is_deterministic_and_excludes_parche() -> None:
+    detector = MockDetector(model_version="0.1.0")
+    assert detector.metadata.is_simulated is True
+    assert detector.metadata.license_status == "simulated"
+    assert set(detector.metadata.classes) == {"D00", "D10", "D20", "D40"}
+    assert "parche" not in RDD_TO_INDICATOR.values()
+
+    bgr = _dummy_bgr()
+    all_codes: set[str] = set()
+    for i in range(40):
+        dets_a = detector.detect(bgr, frame_key=f"vid-1:{i}")
+        dets_b = detector.detect(bgr, frame_key=f"vid-1:{i}")
+        assert dets_a == dets_b
+        for d in dets_a:
+            all_codes.add(d.class_code)
+            x1, y1, x2, y2 = d.bbox_xyxy
+            assert 0 <= x1 < x2 <= 320
+            assert 0 <= y1 < y2 <= 240
+            assert 0.0 <= d.confidence <= 1.0
+
+    assert all_codes == {
+        "fisura_longitudinal",
+        "fisura_transversal",
+        "piel_de_cocodrilo",
+        "bache",
+    }
+
+
+def _build_tiny_onnx_detector_model(path: Path) -> None:
+    """Crea un modelo ONNX mínimo que devuelve cajas fijas [1, 3, 6] sin entrenamiento."""
+    # Tres filas: [x1, y1, x2, y2, score, class_idx] normalizadas
+    const_data = np.array(
+        [
+            [
+                [0.10, 0.50, 0.40, 0.80, 0.91, 0.0],  # D00 -> aceptado
+                [0.50, 0.55, 0.75, 0.75, 0.82, 3.0],  # D40 -> aceptado
+                [0.20, 0.20, 0.30, 0.30, 0.15, 1.0],  # score bajo umbral -> descartado
+            ]
+        ],
+        dtype=np.float32,
+    )
+    const_tensor = helper.make_tensor(
+        "const_boxes", TensorProto.FLOAT, list(const_data.shape), const_data.flatten().tolist()
+    )
+    const_node = helper.make_node("Constant", inputs=[], outputs=["detections"], value=const_tensor)
+    shape_node = helper.make_node("Shape", inputs=["images"], outputs=["img_shape"])
+    # Referencia inofensiva a shape para que ONNX Runtime conserve la entrada `images`
+    zero_tensor = helper.make_tensor("zero_i64", TensorProto.INT64, [1], [0])
+    zero_node = helper.make_node("Constant", inputs=[], outputs=["z"], value=zero_tensor)
+    _ = (shape_node, zero_node)
+
+    graph = helper.make_graph(
+        [const_node],
+        "TinyRoadDetector",
+        [helper.make_tensor_value_info("images", TensorProto.FLOAT, [1, 3, 64, 64])],
+        [helper.make_tensor_value_info("detections", TensorProto.FLOAT, [1, 3, 6])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    model.ir_version = 9
+    onnx.save(model, str(path))
+
+
+def test_onnx_detector_loads_tiny_model_and_filters_classes(tmp_path: Path) -> None:
+    onnx_path = tmp_path / "tiny_road.onnx"
+    meta_path = tmp_path / "tiny_road.json"
+    _build_tiny_onnx_detector_model(onnx_path)
+    meta_path.write_text(
+        json.dumps(
+            {
+                "model_name": "rf-detr-road",
+                "model_version": "0.1.0-internal",
+                "license": "Apache-2.0 + RDD2022 internal review",
+                "license_status": "internal_review",
+                "confidence_threshold": 0.4,
+                "input_size": [64, 64],
+                "classes": ["D00", "D10", "D20", "D40"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    detector = OnnxDetector(onnx_path, meta_path)
+    assert detector.metadata.is_simulated is False
+    assert detector.metadata.license_status == "internal_review"
+    assert detector.metadata.model_name == "rf-detr-road"
+
+    dets = detector.detect(_dummy_bgr(640, 480), frame_key="f-1")
+    assert len(dets) == 2
+    assert dets[0].rdd_code == "D00"
+    assert dets[0].class_code == "fisura_longitudinal"
+    assert dets[0].bbox_xyxy == (64, 240, 256, 384)
+    assert dets[1].rdd_code == "D40"
+    assert dets[1].class_code == "bache"
+    assert dets[1].proposed_severity == "alta"
+
+
+def test_load_detector_falls_back_to_mock_when_model_missing(tmp_path: Path) -> None:
+    settings = WorkerSettings(
+        _env_file=None,
+        supabase_url="http://127.0.0.1:54521",
+        supabase_service_role_key="srv-key",
+        database_url="postgresql://postgres:postgres@127.0.0.1:54522/postgres",
+        model_path=str(tmp_path / "inexistente.onnx"),
+    )
+    det = load_detector(settings, requested_model_name="rf-detr-road")
+    assert det.metadata.is_simulated is True
+    assert det.metadata.model_name == "mock"
+    assert det.metadata.fallback_reason is not None
+    assert "inexistente.onnx" in det.metadata.fallback_reason
+
+
+def test_group_consecutive_detections_picks_best_frame_and_splits_by_distance() -> None:
+    f1, f2, f3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    det_low = Detection("D00", "fisura_longitudinal", "fisuras", 0.72, (10, 20, 50, 60), "media")
+    det_high = Detection("D00", "fisura_longitudinal", "fisuras", 0.91, (12, 22, 52, 62), "alta")
+    det_far = Detection("D00", "fisura_longitudinal", "fisuras", 0.85, (10, 20, 50, 60), "alta")
+
+    frames = [
+        FrameDetectionInput(
+            frame_id=f1,
+            frame_index=0,
+            timestamp_ms=0,
+            survey_timestamp_ms=0,
+            storage_path="org/s/r/f0.jpg",
+            sha256="a" * 64,
+            width=640,
+            height=480,
+            lat=-31.42000,
+            lon=-64.18800,
+            chainage_km=10.000,
+            chainage_is_estimated=True,
+            position_confidence="B",
+            captured_at=datetime(2026, 12, 9, 12, 0, 0, tzinfo=UTC),
+            blur_score=90.0,
+            detections=[det_low],
+        ),
+        FrameDetectionInput(
+            frame_id=f2,
+            frame_index=300,
+            timestamp_ms=300,
+            survey_timestamp_ms=300,
+            storage_path="org/s/r/f300.jpg",
+            sha256="b" * 64,
+            width=640,
+            height=480,
+            lat=-31.41997,  # ~3.3 m del anterior -> se agrupa en el mismo deterioro
+            lon=-64.18800,
+            chainage_km=10.003,
+            chainage_is_estimated=True,
+            position_confidence="B",
+            captured_at=datetime(2026, 12, 9, 12, 0, 1, tzinfo=UTC),
+            blur_score=110.0,
+            detections=[det_high],
+        ),
+        FrameDetectionInput(
+            frame_id=f3,
+            frame_index=2500,
+            timestamp_ms=2500,
+            survey_timestamp_ms=2500,
+            storage_path="org/s/r/f2500.jpg",
+            sha256="c" * 64,
+            width=640,
+            height=480,
+            lat=-31.41950,  # ~52 m más adelante -> nuevo deterioro distinto
+            lon=-64.18800,
+            chainage_km=10.055,
+            chainage_is_estimated=True,
+            position_confidence="B",
+            captured_at=datetime(2026, 12, 9, 12, 0, 3, tzinfo=UTC),
+            blur_score=100.0,
+            detections=[det_far],
+        ),
+    ]
+
+    grouped = group_consecutive_detections(frames, max_distance_m=12.0)
+    assert len(grouped) == 2
+    assert grouped[0].representative_frame.frame_id == f2
+    assert grouped[0].detection.confidence == 0.91
+    assert grouped[0].grouped_frames_count == 2
+    assert grouped[1].representative_frame.frame_id == f3
+    assert grouped[1].grouped_frames_count == 1

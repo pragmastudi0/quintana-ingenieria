@@ -173,7 +173,7 @@ export function SurveyUploadWorkspace({
       supabase
         .from("processing_runs")
         .select(
-          "id, video_id, pipeline_version, model_name, model_version, is_simulated, license_status, status, frames_extracted, frames_discarded, quality_summary, started_at, completed_at, created_at",
+          "id, video_id, pipeline_version, model_name, model_version, is_simulated, license_status, status, frames_extracted, frames_discarded, detections_count, processing_ms_total, avg_ms_per_frame, quality_summary, started_at, completed_at, created_at",
         )
         .eq("survey_id", surveyId)
         .order("created_at", { ascending: false }),

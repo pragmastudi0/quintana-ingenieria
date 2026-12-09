@@ -18,6 +18,8 @@ services:
       MIN_BRIGHTNESS_MEAN: ${MIN_BRIGHTNESS_MEAN:-22}
       MAX_BRIGHTNESS_MEAN: ${MAX_BRIGHTNESS_MEAN:-225}
       MAX_OVEREXPOSED_RATIO: ${MAX_OVEREXPOSED_RATIO:-0.35}
+      MODEL_PATH: ${MODEL_PATH:-}
+      MODEL_METADATA_PATH: ${MODEL_METADATA_PATH:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

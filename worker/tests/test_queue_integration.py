@@ -112,6 +112,14 @@ def _cleanup_fixture(db_url: str, fx: FixtureIds) -> None:
         with conn.cursor() as cur:
             # Deshabilitamos triggers de inmutabilidad solo durante teardown de test
             cur.execute(
+                "alter table public.observation_validations "
+                "disable trigger trg_observation_validations_immutable"
+            )
+            cur.execute(
+                "alter table public.observations "
+                "disable trigger trg_observations_immutable"
+            )
+            cur.execute(
                 "alter table public.processing_events "
                 "disable trigger trg_processing_events_immutable"
             )
@@ -119,6 +127,11 @@ def _cleanup_fixture(db_url: str, fx: FixtureIds) -> None:
                 "alter table public.survey_videos "
                 "disable trigger trg_survey_videos_immutable"
             )
+            cur.execute(
+                "delete from public.observation_validations where org_id = %s",
+                (fx.org_id,),
+            )
+            cur.execute("delete from public.observations where org_id = %s", (fx.org_id,))
             cur.execute("delete from public.video_frames where org_id = %s", (fx.org_id,))
             cur.execute("delete from public.processing_events where org_id = %s", (fx.org_id,))
             cur.execute("delete from public.processing_jobs where org_id = %s", (fx.org_id,))
@@ -135,6 +148,14 @@ def _cleanup_fixture(db_url: str, fx: FixtureIds) -> None:
             cur.execute(
                 "alter table public.survey_videos "
                 "enable trigger trg_survey_videos_immutable"
+            )
+            cur.execute(
+                "alter table public.observations "
+                "enable trigger trg_observations_immutable"
+            )
+            cur.execute(
+                "alter table public.observation_validations "
+                "enable trigger trg_observation_validations_immutable"
             )
         conn.commit()
 
@@ -411,21 +432,25 @@ def test_f_reprocess_with_new_model_creates_new_run_and_keeps_previous(tmp_path)
 
 
 def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) -> None:
-    """Verifica extracción real por PTS/GPX, stub not_implemented y limpieza de caché."""
+    """Verifica extracción a caché local, detección agrupada, subida selectiva e idempotencia."""
     assert DATABASE_URL is not None
     if not shutil.which("ffmpeg"):
         pytest.skip("ffmpeg no disponible")
 
-    fx = _create_fixture(DATABASE_URL, duration_seconds=4.0)
+    fx = _create_fixture(DATABASE_URL, duration_seconds=10.0)
     try:
-        # Configuramos GPX externo y progresiva estimada en el relevamiento
+        pts_xml = []
+        for s in range(0, 11):
+            lat = -31.420000 + s * 0.00015
+            pts_xml.append(
+                f'<trkpt lat="{lat:.6f}" lon="-64.188000">'
+                f"<time>2026-12-09T12:00:{s:02d}Z</time></trkpt>"
+            )
         gpx_bytes = (
             b'<?xml version="1.0" encoding="UTF-8"?>'
             b'<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>'
-            b'<trkpt lat="-31.420000" lon="-64.188000"><time>2026-12-09T12:00:00Z</time></trkpt>'
-            b'<trkpt lat="-31.419800" lon="-64.188000"><time>2026-12-09T12:00:02Z</time></trkpt>'
-            b'<trkpt lat="-31.419600" lon="-64.188000"><time>2026-12-09T12:00:04Z</time></trkpt>'
-            b'</trkseg></trk></gpx>'
+            + "".join(pts_xml).encode("utf-8")
+            + b"</trkseg></trk></gpx>"
         )
         with psycopg.connect(DATABASE_URL) as conn:
             conn.execute(
@@ -439,7 +464,6 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
             )
             conn.commit()
 
-        # Video sintético real en caché local (testsrc con bordes nítidos para Laplaciano)
         raw_video = tmp_path / "src.mp4"
         proc = subprocess.run(
             [
@@ -451,7 +475,7 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
                 "-f",
                 "lavfi",
                 "-i",
-                "testsrc=size=320x240:rate=10:duration=4",
+                "testsrc=size=320x240:rate=10:duration=10",
                 "-c:v",
                 "libx264",
                 "-movflags",
@@ -474,7 +498,7 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
         q.record_video_sha256(fx.video_id, real_sha)
         q.update_video_probe_metadata(
             fx.video_id,
-            duration_seconds=4.0,
+            duration_seconds=10.0,
             width=320,
             height=240,
             fps=10.0,
@@ -486,9 +510,16 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
             time_offset_seconds=0.0,
         )
 
+        uploaded_evidence: list[str] = []
         monkeypatch.setattr(
             "vial_worker.handlers.download_and_cache_gps",
             lambda **kwargs: (gpx_bytes, False),
+        )
+        monkeypatch.setattr(
+            "vial_worker.handlers.upload_evidence_frame",
+            lambda **kwargs: (
+                uploaded_evidence.append(kwargs["storage_path"]) or kwargs["storage_path"]
+            ),
         )
 
         run_id = _enqueue_as_user(DATABASE_URL, fx, model_version="0.3.0")
@@ -503,7 +534,7 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
                     "job_type": "extract_frames",
                     "segment_index": 0,
                     "segment_start_seconds": 0.0,
-                    "segment_end_seconds": 4.0,
+                    "segment_end_seconds": 10.0,
                     "idempotency_key": f"{run_id}:extract_frames:0",
                 },
             ],
@@ -524,51 +555,81 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
         assert job_extract is not None
         handle_extract_frames(job_extract, q, settings, lambda: False)
 
+        local_jpegs = sorted((tmp_path / "frames" / str(run_id)).glob("frame_*.jpg"))
+        assert len(local_jpegs) >= 20
+        assert len(uploaded_evidence) == 0
+
         job_detect = q.claim_next_job("w-dec", lease_seconds=60, job_types=["detect_defects"])
         assert job_detect is not None
         handle_detect_defects(job_detect, q, settings, lambda: False)
 
         assert not cached_file.exists()
-        local_jpegs = sorted((tmp_path / "frames" / str(run_id)).glob("frame_*.jpg"))
-        assert len(local_jpegs) >= 2
+        assert not (tmp_path / "frames" / str(run_id)).exists()
+        assert 1 <= len(uploaded_evidence) < len(local_jpegs)
 
         with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
             run = conn.execute(
                 """
-                select status, frames_extracted, quality_summary
+                select status, frames_extracted, detections_count, is_simulated, quality_summary
                 from public.processing_runs
                 where id = %s
                 """,
                 (run_id,),
             ).fetchone()
-            detect_row = conn.execute(
-                "select status from public.processing_jobs where id = %s",
-                (job_detect["id"],),
-            ).fetchone()
-            frames = conn.execute(
+            obs_before = conn.execute(
                 """
-                select extensions.ST_SRID(geom) as srid, position_confidence,
-                       chainage_is_estimated, is_uploaded_evidence, file_size_bytes
-                from public.video_frames
+                select frame_id, class_code, confidence, bbox, chainage_is_estimated,
+                       position_confidence, model_name, extensions.ST_SRID(geom) as srid
+                from public.observations
                 where run_id = %s
                 """,
                 (run_id,),
             ).fetchall()
+            evidence_cnt = conn.execute(
+                """
+                select count(*)::int as cnt
+                from public.video_frames
+                where run_id = %s and is_uploaded_evidence
+                """,
+                (run_id,),
+            ).fetchone()["cnt"]
 
         assert run is not None
-        assert run["status"] == "paso_no_implementado"
-        assert run["frames_extracted"] == len(local_jpegs)
-        assert run["quality_summary"]["gps_source"] == "gpx"
-        assert run["quality_summary"]["gps_coverage_pct"] >= 90.0
-        assert run["quality_summary"]["local_frames_bytes"] > 0
-        assert run["quality_summary"]["uploaded_evidence_bytes"] == 0
-        assert detect_row is not None and detect_row["status"] == "not_implemented"
-        assert len(frames) == len(local_jpegs)
-        assert all(f["srid"] == 4326 for f in frames)
-        assert all(f["position_confidence"] in ("B", "C") for f in frames)
-        assert all(f["chainage_is_estimated"] is True for f in frames)
-        assert all(f["is_uploaded_evidence"] is False for f in frames)
-        assert all((f["file_size_bytes"] or 0) > 0 for f in frames)
+        assert run["status"] == "revision_pendiente"
+        assert run["is_simulated"] is True
+        assert run["detections_count"] == len(obs_before) >= 2
+        assert evidence_cnt == len(uploaded_evidence)
+        assert all(o["chainage_is_estimated"] is True for o in obs_before)
+        assert all(o["position_confidence"] in ("B", "C") for o in obs_before)
+        assert all(o["model_name"] == "mock" for o in obs_before)
+        assert all(o["srid"] == 4326 for o in obs_before)
+
+        dup_inserted = q.insert_observations(
+            [
+                {
+                    "org_id": fx.org_id,
+                    "survey_id": fx.survey_id,
+                    "video_id": fx.video_id,
+                    "run_id": run_id,
+                    "frame_id": obs_before[0]["frame_id"],
+                    "detection_index": 0,
+                    "indicator_group": "fisuras",
+                    "class_code": "fisura_longitudinal",
+                    "proposed_severity": "media",
+                    "confidence": 0.8,
+                    "bbox": obs_before[0]["bbox"],
+                    "metrics": {},
+                    "lon": -64.188,
+                    "lat": -31.42,
+                    "chainage_km": 10.0,
+                    "position_confidence": "B",
+                    "observed_at": datetime.now(UTC),
+                    "model_name": "mock",
+                    "model_version": "0.3.0",
+                }
+            ]
+        )
+        assert dup_inserted == 0
     finally:
         _cleanup_fixture(DATABASE_URL, fx)
 
