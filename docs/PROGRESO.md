@@ -16,6 +16,7 @@
 | Hito | Descripción | Estado | Notas |
 | --- | --- | --- | --- |
 | **2.1** | Rutas, ejes y progresivas calibradas (GeoJSON/KML/GPX, mojones CSV, `ST_LineLocatePoint`, umbral 30 m) | Completado | 125 pgTAP (`05_routes_and_lrs.test.sql`), 35 worker pytest, 24 Vitest, Docker LRS E2E (`30/30` frames y `8/8` obs en confianza `B` y sentido `ascendente`) |
+| **2.2** | Demarcación: trabajos y garantías (`marking_works`, `survey_marking_works`, triggers, panel 90 días) | Completado | 135 pgTAP (`06_marking_works_and_warranties.test.sql`), 35 pytest, 26 Vitest, E2E SQL de vinculación automática y filtro de vigencia |
 
 ## Decisiones tomadas
 

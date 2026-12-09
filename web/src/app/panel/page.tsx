@@ -121,6 +121,12 @@ export default async function PanelPage() {
               Rutas y mojones
             </Link>
             <Link
+              href="/demarcacion"
+              className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
+            >
+              Demarcación y garantías
+            </Link>
+            <Link
               href="/relevamientos"
               className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
             >

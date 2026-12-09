@@ -11,6 +11,7 @@ import type {
   ProcessingJobRow,
 } from "@/components/ProcessingRunsPanel";
 import { formatChainageLabel } from "@/lib/domain";
+import { MARKING_TYPE_LABELS } from "@/lib/warranties";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
@@ -84,6 +85,13 @@ export default async function SurveyDetailPage({
           .order("created_at", { ascending: true })
       : { data: [] };
 
+  const { data: linkedWorksRows } = await supabase
+    .from("survey_marking_works")
+    .select(
+      "linked_automatically, marking_works(id, marking_type, material, km_from, km_to, executed_at, warranty_ends_at, responsible)",
+    )
+    .eq("survey_id", survey.id);
+
   const route = Array.isArray(survey.routes) ? survey.routes[0] : survey.routes;
 
   return (
@@ -137,6 +145,41 @@ export default async function SurveyDetailPage({
               <p>{survey.camera_model || "No especificada"}</p>
             </div>
           </div>
+
+          {linkedWorksRows && linkedWorksRows.length > 0 && (
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wider text-emerald-950">
+                  Trabajos de demarcación cubiertos ({linkedWorksRows.length})
+                </p>
+                <Link
+                  href="/demarcacion"
+                  className="text-xs font-medium text-[#0F3D4C] hover:underline"
+                >
+                  Ver garantías →
+                </Link>
+              </div>
+              <ul className="mt-2 space-y-1 text-xs text-emerald-950">
+                {linkedWorksRows.map((row, idx) => {
+                  const work = Array.isArray(row.marking_works)
+                    ? row.marking_works[0]
+                    : row.marking_works;
+                  if (!work) return null;
+                  return (
+                    <li key={work.id ?? idx}>
+                      <strong>
+                        {MARKING_TYPE_LABELS[work.marking_type] ??
+                          work.marking_type}
+                      </strong>{" "}
+                      ({work.material}) · km {Number(work.km_from).toFixed(3)} →{" "}
+                      {Number(work.km_to).toFixed(3)} · Garantía hasta{" "}
+                      {work.warranty_ends_at} · {work.responsible}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </section>
 
         <SurveyUploadWorkspace
