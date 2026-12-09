@@ -108,12 +108,14 @@ def handle_extract_frames(
 
     run_id = str(job["run_id"])
     seg_idx = int(job["segment_index"])
+    start_sec = job.get("segment_start_seconds")
+    end_sec = job.get("segment_end_seconds")
     next_jobs = [
         {
             "job_type": "detect_defects",
             "segment_index": seg_idx,
-            "segment_start_seconds": job.get("segment_start_seconds"),
-            "segment_end_seconds": job.get("segment_end_seconds"),
+            "segment_start_seconds": float(start_sec) if start_sec is not None else None,
+            "segment_end_seconds": float(end_sec) if end_sec is not None else None,
             "idempotency_key": f"{run_id}:detect_defects:{seg_idx}",
             "payload": {"sha256": cached.sha256},
         }

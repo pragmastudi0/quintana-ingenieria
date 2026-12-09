@@ -11,6 +11,7 @@ import pytest
 from psycopg.rows import dict_row
 
 from vial_worker.config import WorkerSettings
+from vial_worker.handlers import handle_detect_defects, handle_extract_frames
 from vial_worker.queue import QueueClient
 from vial_worker.runner import WorkerRunner
 
@@ -399,5 +400,65 @@ def test_f_reprocess_with_new_model_creates_new_run_and_keeps_previous(tmp_path)
         )
         runner = WorkerRunner(settings)
         assert runner.settings.worker_id == "local-cpu-1"
+    finally:
+        _cleanup_fixture(DATABASE_URL, fx)
+
+
+def test_segment_decimal_roundtrip_with_handlers(tmp_path) -> None:
+    """Verifica que segment_start/end_seconds (Decimal de Postgres) pasen por el pipeline."""
+    assert DATABASE_URL is not None
+    fx = _create_fixture(DATABASE_URL, duration_seconds=250.0)
+    try:
+        run_id = _enqueue_as_user(DATABASE_URL, fx, model_version="0.3.0")
+        q = QueueClient(DATABASE_URL)
+
+        # Pre-cacheamos archivo simulado y registramos sha256 como haría validate_video
+        fake_sha = "e" * 64
+        cached_file = tmp_path / f"{fake_sha}.video"
+        cached_file.write_bytes(b"cached-video")
+        q.record_video_sha256(fx.video_id, fake_sha)
+
+        root = q.claim_next_job("w-dec", lease_seconds=60)
+        assert root is not None
+        q.complete_job(
+            root["id"],
+            "w-dec",
+            next_jobs=[
+                {
+                    "job_type": "extract_frames",
+                    "segment_index": 0,
+                    "segment_start_seconds": 0.0,
+                    "segment_end_seconds": 120.0,
+                    "idempotency_key": f"{run_id}:extract_frames:0",
+                },
+            ],
+            run_status="archivo_validado",
+        )
+
+        settings = WorkerSettings(
+            _env_file=None,
+            supabase_url="http://127.0.0.1:54521",
+            supabase_service_role_key="dummy-key",
+            database_url=DATABASE_URL,
+            worker_id="w-dec",
+            worker_cache_dir=str(tmp_path),
+        )
+
+        job_extract = q.claim_next_job("w-dec", lease_seconds=60, job_types=["extract_frames"])
+        assert job_extract is not None
+        handle_extract_frames(job_extract, q, settings, lambda: False)
+
+        job_detect = q.claim_next_job("w-dec", lease_seconds=60, job_types=["detect_defects"])
+        assert job_detect is not None
+        handle_detect_defects(job_detect, q, settings, lambda: False)
+
+        assert not cached_file.exists()
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+            run = conn.execute(
+                "select status from public.processing_runs where id = %s",
+                (run_id,),
+            ).fetchone()
+        assert run is not None
+        assert run["status"] == "revision_pendiente"
     finally:
         _cleanup_fixture(DATABASE_URL, fx)

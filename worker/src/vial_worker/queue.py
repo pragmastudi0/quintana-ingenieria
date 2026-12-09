@@ -2,11 +2,20 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 import psycopg
 from psycopg.rows import dict_row
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, UUID):
+        return str(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 @dataclass(frozen=True)
@@ -71,7 +80,7 @@ class QueueClient:
         run_status: str | None = None,
         event_message: str | None = None,
     ) -> dict[str, Any]:
-        payload_json = json.dumps(next_jobs or [])
+        payload_json = json.dumps(next_jobs or [], default=_json_default)
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
