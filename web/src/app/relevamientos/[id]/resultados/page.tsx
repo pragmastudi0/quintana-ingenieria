@@ -1,8 +1,13 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import type {
+  CalibrationMilestoneRow,
+  CalibrationVersionRow,
+} from "@/components/ChainageReferenceStep";
 import type { IndicatorClassOption } from "@/components/ObservationEvidenceCard";
 import type { ExistingRunRow } from "@/components/ProcessingRunsPanel";
 import { SurveyResultsWorkspace } from "@/components/SurveyResultsWorkspace";
+import type { ChainageDirection } from "@/lib/chainage";
 import type {
   ObservationMapRow,
   ObservationValidationRow,
@@ -34,7 +39,9 @@ export default async function SurveyResultsPage({
 
   const { data: survey } = await supabase
     .from("surveys")
-    .select("id, org_id, direction, survey_date, routes(code, name)")
+    .select(
+      "id, org_id, direction, survey_date, external_gps_path, gps_time_offset_seconds, routes(code, name)",
+    )
     .eq("id", id)
     .maybeSingle();
 
@@ -47,6 +54,9 @@ export default async function SurveyResultsPage({
     { data: obs },
     { data: classes },
     { data: trackGeoJson },
+    { data: videos },
+    { data: derivatives },
+    { data: calibrations },
   ] = await Promise.all([
     supabase
       .from("processing_runs")
@@ -65,7 +75,95 @@ export default async function SurveyResultsPage({
       .eq("is_active", true)
       .order("code", { ascending: true }),
     supabase.rpc("get_survey_track_geojson", { p_survey_id: survey.id }),
+    supabase
+      .from("survey_videos")
+      .select("id, storage_path, duration_seconds")
+      .eq("survey_id", survey.id)
+      .eq("upload_status", "uploaded")
+      .order("chapter_index", { ascending: true })
+      .limit(1),
+    supabase
+      .from("video_derivatives")
+      .select("id, storage_path, duration_seconds")
+      .eq("survey_id", survey.id)
+      .eq("derivative_type", "labeled_1080p_h264")
+      .order("created_at", { ascending: false })
+      .limit(1),
+    supabase
+      .from("survey_chainage_calibrations")
+      .select(
+        "id, version, is_active, direction, calibration_mode, correction_factor, gps_time_offset_seconds, suggested_offset_seconds, sync_assumed_start, warnings, route_comparison, created_at, survey_reference_milestones(id, slot, km, method, video_time_seconds, ahead_offset_meters, track_distance_m, snapshot_storage_path, snapshot_sha256)",
+      )
+      .eq("survey_id", survey.id)
+      .eq("is_active", true)
+      .limit(1),
   ]);
+
+  let playerVideoUrl: string | null = null;
+  let isDerivativeVideo = false;
+  let playerDuration: number | null =
+    videos?.[0]?.duration_seconds !== null &&
+    videos?.[0]?.duration_seconds !== undefined
+      ? Number(videos[0].duration_seconds)
+      : null;
+
+  if (derivatives?.[0]?.storage_path) {
+    const { data: signedDeriv } = await supabase.storage
+      .from("survey-derivatives")
+      .createSignedUrl(derivatives[0].storage_path, 3600);
+    if (signedDeriv?.signedUrl) {
+      playerVideoUrl = signedDeriv.signedUrl;
+      isDerivativeVideo = true;
+      if (derivatives[0].duration_seconds !== null) {
+        playerDuration = Number(derivatives[0].duration_seconds);
+      }
+    }
+  } else if (videos?.[0]?.storage_path) {
+    const { data: signedOrig } = await supabase.storage
+      .from("survey-videos")
+      .createSignedUrl(videos[0].storage_path, 3600);
+    playerVideoUrl = signedOrig?.signedUrl ?? null;
+  }
+
+  let gpxText: string | null = null;
+  if (survey.external_gps_path) {
+    const { data: gpxBlob } = await supabase.storage
+      .from("survey-gps")
+      .download(survey.external_gps_path);
+    if (gpxBlob) {
+      gpxText = await gpxBlob.text();
+    }
+  }
+
+  const rawCal = calibrations?.[0];
+  const activeCalibration: CalibrationVersionRow | null = rawCal
+    ? {
+        id: rawCal.id,
+        version: rawCal.version,
+        is_active: rawCal.is_active,
+        direction: rawCal.direction as ChainageDirection,
+        calibration_mode: rawCal.calibration_mode as
+          | "single_milestone"
+          | "two_milestones",
+        correction_factor: Number(rawCal.correction_factor),
+        gps_time_offset_seconds: Number(rawCal.gps_time_offset_seconds),
+        suggested_offset_seconds:
+          rawCal.suggested_offset_seconds !== null
+            ? Number(rawCal.suggested_offset_seconds)
+            : null,
+        sync_assumed_start: Boolean(rawCal.sync_assumed_start),
+        warnings: Array.isArray(rawCal.warnings)
+          ? (rawCal.warnings as string[])
+          : [],
+        route_comparison: (rawCal.route_comparison ?? null) as
+          | CalibrationVersionRow["route_comparison"]
+          | null,
+        created_at: rawCal.created_at,
+        milestones: Array.isArray(rawCal.survey_reference_milestones)
+          ? (rawCal.survey_reference_milestones as CalibrationMilestoneRow[])
+          : [],
+      }
+    : null;
 
   const obsIds = (obs ?? []).map((o: { id: string }) => o.id);
   const { data: validations } =
@@ -114,6 +212,17 @@ export default async function SurveyResultsPage({
           initialValidations={(validations ?? []) as ObservationValidationRow[]}
           indicatorClasses={(classes ?? []) as IndicatorClassOption[]}
           trackGeoJson={(trackGeoJson as TrackLineGeoJson | null) ?? null}
+          direction={
+            (survey.direction === "descendente"
+              ? "descendente"
+              : "ascendente") as ChainageDirection
+          }
+          gpsOffsetSeconds={Number(survey.gps_time_offset_seconds ?? 0)}
+          durationSeconds={playerDuration}
+          videoUrl={playerVideoUrl}
+          isDerivativeVideo={isDerivativeVideo}
+          gpxText={gpxText}
+          activeCalibration={activeCalibration}
         />
       </main>
     </div>

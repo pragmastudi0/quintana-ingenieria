@@ -1,12 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import type { CalibrationVersionRow } from "@/components/ChainageReferenceStep";
 import {
   ObservationEvidenceCard,
   type IndicatorClassOption,
 } from "@/components/ObservationEvidenceCard";
 import type { ExistingRunRow } from "@/components/ProcessingRunsPanel";
 import { ResultsMap } from "@/components/ResultsMap";
+import { VideoOverlayPlayer } from "@/components/VideoOverlayPlayer";
+import type { ChainageDirection } from "@/lib/chainage";
 import {
   PILOT_WARNING_BANNER,
   PROCESSING_STATUS_LABELS,
@@ -31,6 +34,13 @@ interface SurveyResultsWorkspaceProps {
   initialValidations: ObservationValidationRow[];
   indicatorClasses: IndicatorClassOption[];
   trackGeoJson: TrackLineGeoJson | null;
+  direction?: ChainageDirection;
+  gpsOffsetSeconds?: number;
+  durationSeconds?: number | null;
+  videoUrl?: string | null;
+  isDerivativeVideo?: boolean;
+  gpxText?: string | null;
+  activeCalibration?: CalibrationVersionRow | null;
 }
 
 function downloadBlob(filename: string, content: string, mimeType: string) {
@@ -51,6 +61,13 @@ export function SurveyResultsWorkspace({
   initialValidations,
   indicatorClasses,
   trackGeoJson,
+  direction = "ascendente",
+  gpsOffsetSeconds = 0,
+  durationSeconds = null,
+  videoUrl = null,
+  isDerivativeVideo = false,
+  gpxText = null,
+  activeCalibration = null,
 }: SurveyResultsWorkspaceProps) {
   const [runs, setRuns] = useState<ExistingRunRow[]>(initialRuns);
   const [observations, setObservations] =
@@ -329,6 +346,24 @@ export function SurveyResultsWorkspace({
           </div>
         </div>
       </section>
+
+      {/* Reproductor sincronizado con superposición y minimapa */}
+      {videoUrl && (
+        <VideoOverlayPlayer
+          videoUrl={videoUrl}
+          isDerivativeVideo={isDerivativeVideo}
+          routeLabel={routeLabel}
+          direction={direction}
+          durationSeconds={durationSeconds}
+          gpxText={gpxText}
+          gpsOffsetSeconds={gpsOffsetSeconds}
+          activeCalibration={activeCalibration}
+          observations={filteredObservations}
+          trackGeoJson={trackGeoJson}
+          selectedObservationId={activeObservation?.id ?? null}
+          onSelectObservation={setSelectedObsId}
+        />
+      )}
 
       {/* Mapa MapLibre */}
       <ResultsMap
