@@ -33,6 +33,16 @@
 | **B** | Segmentación de pintura por método clásico (`ClassicPaintSegmenter` HSV/Lab adaptativo) | Completado | Defecto en worker (`classic_color_threshold`, `is_simulated=false`, `verified`); 47 pytest (`8` en `test_paint_segmenter.py`); 10 fotogramas reales de `RP3404-1-km.mp4` en `16,33 ms/fotograma`; Docker E2E (`80` métricas reales en DB) |
 | **A (prep)** | Preparación RDD2022 (`prepare-rdd2022.py`), notebook RF-DETR Colab, soporte ONNX RF-DETR y `ENTRENAMIENTO.md` | Completado (frenado hasta `.onnx`) | `OnnxDetector` soporta formato RF-DETR 2 salidas (`dets`+`labels`, sigmoid, ImageNet); `prepare-rdd2022.py` + test (`100%` pass); `training/rfdetr_rdd2022.ipynb`; `docs/ENTRENAMIENTO.md`. Queda pendiente A.4 al recibir el `.onnx` entrenado |
 
+## Estado de Progresiva por Mojones de Referencia + Video Rotulado + Carga en Lote + Reproductor
+
+| Parte | Descripción | Estado | Notas |
+| --- | --- | --- | --- |
+| **DB + Motor** | Migración `20261209110000` (`survey_chainage_calibrations`, `survey_reference_milestones`, `frame_chainage_versions`, `video_derivatives`, `survey-derivatives`), cálculo 1 o 2 mojones en Python y TS | Completado | 12 archivos pgTAP (`204/204` PASS); `test_chainage.py` (`6/6` PASS); `chainage.test.ts` (`3/3` PASS); factor `f`, confianza `B`/`C`, advertencias, desfase sugerido sin autoaplicar |
+| **Video rotulado** | `video_labeler.py` H.264 1080p CRF 22 en una sola pasada FFmpeg + rótulo ASS proporcional + descarga en `ProcessingRunsPanel` | Completado | `57/57` worker pytest PASS; original inmutable con SHA-256 intacto; cruce entero `KM XX` arriba a la derecha sin solapar HUD |
+| **UI Mojones + Lote** | Paso 2c «Referencia de progresivas» en `/relevamientos/[id]` (mm:ss + «Usar este instante» + captura con SHA-256 + mapa secundario) y carga en lote `/relevamientos/lote` | Completado | `batch-pairing.test.ts` (`3/3` PASS) + `ChainageReferenceStep.test.tsx` PASS; emparejamiento por horario y por orden de nombre |
+| **Reproductor HUD** | `VideoOverlayPlayer.tsx` en `/relevamientos/[id]/resultados`: superposición en vivo, barra clicable (km enteros, mojones, observaciones) y minimapa MapLibre | Completado | `VideoOverlayPlayer.test.tsx` (`3/3` PASS); `43/43` Vitest PASS y build de producción limpio |
+| **E2E video real** | `scripts/e2e-real-milestones.py` sobre `/Users/gaspar/Downloads/RP3404-1-km.mp4` (`1,46 GiB`, sin `creation_time`) + `RP3404-1.gpx` | Completado | `219,1 s` de codificación FFmpeg 1080p para `456,97 s` (~`287,7 s` proyectados para 10 min); `1.414` frames en `C` (`km 12+022 → 16+510`) y `33` en `none`; versionado `v1 → v2` sin mutar `363` observaciones; 3 fotogramas validados |
+
 ## Decisiones tomadas
 
 1. **Monorepo `/web`, `/worker`, `/supabase`, `/docs`:** separación limpia entre frontend Vercel, worker Docker y migraciones versionadas.

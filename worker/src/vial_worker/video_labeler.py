@@ -127,7 +127,7 @@ def generate_chainage_ass(
             ),
             (
                 "Style: KmBanner,DejaVu Sans,54,&H0038D8FF,&H0038D8FF,&H750C2E39,&H750C2E39,"
-                "-1,0,0,0,100,100,0,0,3,18,0,8,36,36,30,1"
+                "-1,0,0,0,100,100,0,0,3,18,0,9,36,36,28,1"
             ),
             (
                 "Style: FooterNote,DejaVu Sans,24,&H00E8ECEE,&H00E8ECEE,&H66101820,&H66101820,"

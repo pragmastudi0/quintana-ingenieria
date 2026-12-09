@@ -84,6 +84,13 @@ Migraciones en [supabase/migrations/](../supabase/migrations/):
 - Hito 2.5 (`dataset_versions`, `dataset_items`, `model_evaluations` append-only y pipeline COCO/métricas): [20261209080000_hito_2_5_dataset_tools.sql](../supabase/migrations/20261209080000_hito_2_5_dataset_tools.sql)
 - Hito 2.6 (`reports`, `report_shares`, `survey-reports`, aislamiento `client_reader` y `verify_evidence_hash` pública): [20261209090000_hito_2_6_defensible_reports.sql](../supabase/migrations/20261209090000_hito_2_6_defensible_reports.sql)
 - Privacidad `/verificar` + bloqueo `internal_review`: [20261209100000_det_real_verify_privacy_and_internal_review.sql](../supabase/migrations/20261209100000_det_real_verify_privacy_and_internal_review.sql) (`verify_evidence_hash` pública sin ubicaciones/organización/contenido y `set_run_license_status` admin-only).
+- Progresivas por mojones de referencia y videos rotulados: [20261209110000_reference_milestones_and_derivatives.sql](../supabase/migrations/20261209110000_reference_milestones_and_derivatives.sql) (`survey_chainage_calibrations`, `survey_reference_milestones`, `frame_chainage_versions`, `video_derivatives`, bucket privado `survey-derivatives` y RPC `save_survey_chainage_calibration`).
+
+Calibración por mojones de referencia y video rotulado 1080p:
+
+- **1 o 2 mojones:** con 1 mojón usa `km(t) = km_ref + s · (d(t) − d_ref)` (`f = 1`, confianza `C`). Con 2 mojones calcula `f = |kmB − kmA| / |dB − dA|` y otorga confianza `B` entre A y B (y `C` si es extrapolado o si la sincronización horaria video↔GPX es supuesta por falta de `creation_time`). Al cambiar mojones (`save_survey_chainage_calibration`) se crea una versión inmutable (`v2`, `v3`…) y un trabajo `recalculate_chainage` que actualiza `frame_chainage_versions` y `observations_map_view` sin mutar `observations`.
+- **Copia derivada 1080p en una sola pasada FFmpeg:** junto con `extract_frames`, `validate_video` encola `render_labeled_video`, que genera una única copia MP4 H.264 1080p (`CRF 22` configurable) con subtítulos ASS proporcionales (`km XX+XXX`, aviso superior derecho `KM XX` al cruzar cada km entero, pie fijo con los 16 caracteres del SHA-256 original o `Sin posición GPS`). El original en `survey-videos` permanece inmutable.
+- **Carga en lote (`/relevamientos/lote`):** empareja automáticamente múltiples videos MP4/MOV y archivos GPX por solapamiento horario (leyendo `com.apple.quicktime.creationdate` / átomo `mvhd`) o por orden alfabético, permitiendo edición manual y mojones por cada par antes de encolar.
 
 Pipeline de pintura por defecto:
 

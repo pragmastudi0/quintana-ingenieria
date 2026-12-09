@@ -145,3 +145,30 @@ El worker compara el rango horario real del video contra el rango UTC del `.gpx`
    *(Podés cambiar `"34"` por el código de la ruta o usar `["name"~"Altas Cumbres"]`).*
 3. Tocá **Ejecutar (Run)** y luego **Exportar → descargar como GeoJSON** (`export.geojson`).
 4. También podés usar un `.gpx` grabado durante el primer recorrido en `/rutas` → **Eje de ruta**: el importador acepta `.geojson`, `.kml` y `.gpx` directamente.
+
+---
+
+## 7. Progresiva por mojones de referencia, video rotulado, carga en lote y reproductor HUD
+
+1. **Referencia de progresivas (opcional, en `/relevamientos/<id>` · Paso 2c):**
+   - Después de subir el video y el `.gpx`, desplegá **Paso 2c · Referencia de progresivas**.
+   - Elegí el **sentido** (`ascendente` o `descendente`).
+   - En **Mojón A**: escribí el km del cartel, buscá el instante exacto en el reproductor y tocá **«Usar este instante»** (se captura la imagen de confirmación y su SHA-256), más los **metros adelante del vehículo** si aplica (por defecto `0`). También podés desplegar *«Alternativa secundaria: ubicar mojón por coordenada»* para pegar lat/lon o hacer clic en el mapa.
+   - Opcionalmente activá **Mojón B**: el sistema calcula el factor `f`, eleva a **Confianza B** entre A y B (si el video tiene hora de grabación) o mantiene **Confianza C** si la sincronización fue supuesta, muestra advertencias si `f` se aleja de `0,95–1,05` o si difiere > 50 m de los mojones de ruta, y puede sugerir un desfase de reloj (nunca se aplica solo: requiere clic en **«Aplicar desfase sugerido»**).
+   - Tocá **«Guardar referencia de progresivas»** antes de **«Iniciar procesamiento»** (o cambialos luego para generar una nueva versión `v2` y recalcular progresivas sin perder observaciones).
+
+2. **Video rotulado 1080p descargable:**
+   - Al procesar el relevamiento, el worker corre en paralelo `render_labeled_video` en una sola pasada FFmpeg 1080p H.264 (para `RP3404-1-km.mp4` de ~7,5 min tarda ~3 min 40 s en CPU local; ~4 min 50 s proyectados para 10 min).
+   - Al terminar, en la ficha del relevamiento aparece la tarjeta **«Video rotulado descargable»** con botón de descarga y los SHA-256 del derivado y del original intacto.
+
+3. **Carga en lote (`/relevamientos/lote`):**
+   - Desde el panel principal o desde «Nuevo relevamiento», abrí **Carga en lote**.
+   - Seleccioná varios `.mp4`/`.mov` y varios `.gpx` juntos: se emparejan automáticamente por horario de grabación (o por orden de nombre si falta hora), podés ajustar cada par a mano, marcar **«Usar el mismo sentido para todos»**, cargar mojones A/B por par, revisar el **Resumen antes de procesar** y encolar todos los relevamientos.
+
+4. **Reproductor con superposición y minimapa (`/relevamientos/<id>/resultados`):**
+   - En la parte superior de Resultados verás el reproductor con la capa en vivo (`km XX+XXX`, ruta, sentido, confianza y hora local o «Sin posición GPS» en huecos), la barra interactiva para saltar a cada **km entero**, **Mojón A/B** o **observación**, y el **minimapa MapLibre** sincronizado con la posición del vehículo.
+   - Para correr la prueba automática E2E con tu video y GPX reales (`RP3404-1-km.mp4` + `RP3404-1.gpx`):
+     ```zsh
+     cd /Users/gaspar/quintana-ingenieria/worker
+     uv run python ../scripts/e2e-real-milestones.py
+     ```
