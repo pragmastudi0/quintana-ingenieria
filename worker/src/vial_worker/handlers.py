@@ -344,6 +344,7 @@ def handle_extract_frames(
     discarded_stopped = 0
     discarded_blur = 0
     discarded_exposure = 0
+    off_route_frames = 0
     candidates: list[_CandidateFrame] = []
 
     effective_start_utc = sync.effective_video_start_utc
@@ -501,21 +502,50 @@ def handle_extract_frames(
             save_local_frame(settings.worker_cache_dir, run_id, timestamp_ms, jpeg_bytes)
 
             img_h, img_w = bgr.shape[:2]
-            chainage_km = (
-                estimate_chainage_km(
-                    survey.km_from,
-                    survey.km_to,
-                    cand.cumulative_m,
-                    direction=survey.direction,
+            axis_distance_m: float | None = None
+            is_off_route = False
+            detected_direction: str | None = None
+
+            if (
+                cand.pos is not None
+                and survey.route_has_axis
+                and survey.route_id is not None
+            ):
+                max_dist_m = float(
+                    survey.quality_config.get("off_route_threshold_m")
+                    or survey.off_route_threshold_m
+                    or settings.off_route_threshold_m
                 )
-                if cand.pos is not None
-                else None
-            )
-            pos_conf = compute_position_confidence(
-                cand.pos is not None,
-                cand.pos.gap_seconds if cand.pos is not None else None,
-                anchored_without_video_clock=sync.anchored_without_video_clock,
-            )
+                lrs = queue.project_point_on_route(
+                    survey.route_id,
+                    lon=cand.pos.lon,
+                    lat=cand.pos.lat,
+                    heading_deg=cand.pos.heading_deg,
+                    max_distance_m=max_dist_m,
+                )
+                chainage_km = lrs.chainage_km
+                pos_conf = lrs.position_confidence
+                axis_distance_m = lrs.axis_distance_m
+                is_off_route = lrs.is_off_route
+                detected_direction = lrs.detected_direction
+                if is_off_route:
+                    off_route_frames += 1
+            else:
+                chainage_km = (
+                    estimate_chainage_km(
+                        survey.km_from,
+                        survey.km_to,
+                        cand.cumulative_m,
+                        direction=survey.direction,
+                    )
+                    if cand.pos is not None
+                    else None
+                )
+                pos_conf = compute_position_confidence(
+                    cand.pos is not None,
+                    cand.pos.gap_seconds if cand.pos is not None else None,
+                    anchored_without_video_clock=sync.anchored_without_video_clock,
+                )
 
             accepted_rows.append(
                 {
@@ -539,6 +569,9 @@ def handle_extract_frames(
                     "chainage_km": chainage_km,
                     "chainage_is_estimated": True,
                     "position_confidence": pos_conf,
+                    "axis_distance_m": axis_distance_m,
+                    "is_off_route": is_off_route,
+                    "detected_direction": detected_direction,
                     "blur_score": round(quality.blur_score, 4),
                     "brightness_mean": round(quality.brightness_mean, 4),
                     "captured_at": cand.captured_at,
@@ -553,6 +586,7 @@ def handle_extract_frames(
         "discarded_blur": discarded_blur,
         "discarded_exposure": discarded_exposure,
         "discarded_stopped": discarded_stopped,
+        "off_route_frames": off_route_frames,
     }
     resolved_gps_source = (
         gps_source_used if (saw_gps_match or gps_points) else "none"
@@ -645,6 +679,7 @@ def handle_detect_defects(
 
     segment_frames = queue.list_run_frames_for_segment(run_id, start_ms, end_ms)
     frame_inputs: list[FrameDetectionInput] = []
+    frame_lrs_by_id: dict[str, tuple[float | None, bool, str | None]] = {}
     t_det_start = time.monotonic()
 
     for seq_idx, row in enumerate(segment_frames):
@@ -662,6 +697,11 @@ def handle_detect_defects(
             # Clave secuencial determinista para agrupar bursts simulados en prueba local
             frame_key = f"{video.id}:{row['frame_index']}:{seq_idx}"
 
+        frame_lrs_by_id[str(row["id"])] = (
+            float(row["axis_distance_m"]) if row.get("axis_distance_m") is not None else None,
+            bool(row.get("is_off_route", False)),
+            row.get("detected_direction"),
+        )
         detections = detector.detect(bgr, frame_key=frame_key)
         frame_inputs.append(
             FrameDetectionInput(
@@ -722,6 +762,9 @@ def handle_detect_defects(
         det_idx = det_counter_by_frame.get(rep_id_str, 0)
         det_counter_by_frame[rep_id_str] = det_idx + 1
         det = group.detection
+        axis_dist_m, is_off_route, detected_dir = frame_lrs_by_id.get(
+            rep_id_str, (None, False, None)
+        )
 
         obs_rows.append(
             {
@@ -743,12 +786,18 @@ def handle_detect_defects(
                     "timestamp_ms": rep.timestamp_ms,
                     "frame_width": rep.width,
                     "frame_height": rep.height,
+                    "axis_distance_m": axis_dist_m,
+                    "is_off_route": is_off_route,
+                    "detected_direction": detected_dir,
                 },
                 "lon": rep.lon,
                 "lat": rep.lat,
                 "chainage_km": rep.chainage_km,
                 "chainage_is_estimated": True,
                 "position_confidence": rep.position_confidence,
+                "axis_distance_m": axis_dist_m,
+                "is_off_route": is_off_route,
+                "detected_direction": detected_dir,
                 "observed_at": rep.captured_at,
                 "model_name": det_meta.model_name,
                 "model_version": det_meta.model_version,

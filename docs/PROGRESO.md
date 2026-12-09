@@ -11,6 +11,12 @@
 | **1.4** | Detección inicial (`Detector` + `MockDetector` + `OnnxDetector` + agrupamiento) | Completado | 99 pgTAP + 34 pytest + Docker E2E con `onnxruntime`, agrupamiento, subida selectiva a `survey-frames` y `revision_pendiente` |
 | **1.5** | Resultados, mapa y validación (galería, MapLibre, bandeja, exportación, prueba 10 min) | Completado | 111 pgTAP + MapLibre/OpenFreeMap + validación inmutable hasta `finalizado` + CSV/GeoJSON + E2E completo |
 
+## Estado de la Etapa 2 (Trazabilidad en el tiempo: Pavimento + Demarcación)
+
+| Hito | Descripción | Estado | Notas |
+| --- | --- | --- | --- |
+| **2.1** | Rutas, ejes y progresivas calibradas (GeoJSON/KML/GPX, mojones CSV, `ST_LineLocatePoint`, umbral 30 m) | Completado | 125 pgTAP (`05_routes_and_lrs.test.sql`), 35 worker pytest, 24 Vitest, Docker LRS E2E (`30/30` frames y `8/8` obs en confianza `B` y sentido `ascendente`) |
+
 ## Decisiones tomadas
 
 1. **Monorepo `/web`, `/worker`, `/supabase`, `/docs`:** separación limpia entre frontend Vercel, worker Docker y migraciones versionadas.

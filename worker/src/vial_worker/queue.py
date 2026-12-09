@@ -52,6 +52,19 @@ class SurveyRecord:
     external_gps_path: str | None
     gps_time_offset_seconds: float
     quality_config: dict[str, Any]
+    route_id: UUID | None = None
+    route_has_axis: bool = False
+    off_route_threshold_m: float = 30.0
+
+
+@dataclass(frozen=True)
+class LrsProjection:
+    chainage_km: float | None
+    position_confidence: str
+    axis_distance_m: float | None
+    is_off_route: bool
+    detected_direction: str | None
+    axis_fraction: float | None
 
 
 @dataclass(frozen=True)
@@ -237,11 +250,14 @@ class QueueClient:
                 cur.execute(
                     """
                     select
-                      id, org_id, km_from::float, km_to::float, direction,
-                      gps_source, external_gps_path, gps_time_offset_seconds::float,
-                      quality_config
-                    from public.surveys
-                    where id = %s::uuid
+                      s.id, s.org_id, s.km_from::float, s.km_to::float, s.direction,
+                      s.gps_source, s.external_gps_path, s.gps_time_offset_seconds::float,
+                      s.quality_config, s.route_id,
+                      (r.axis_geom is not null) as route_has_axis,
+                      coalesce(r.off_route_threshold_m, 30.0)::float as off_route_threshold_m
+                    from public.surveys s
+                    join public.routes r on r.id = s.route_id
+                    where s.id = %s::uuid
                     """,
                     (str(survey_id),),
                 )
@@ -258,7 +274,53 @@ class QueueClient:
                 external_gps_path=row["external_gps_path"],
                 gps_time_offset_seconds=float(row["gps_time_offset_seconds"] or 0.0),
                 quality_config=dict(row["quality_config"] or {}),
+                route_id=row["route_id"],
+                route_has_axis=bool(row["route_has_axis"]),
+                off_route_threshold_m=float(row["off_route_threshold_m"] or 30.0),
             )
+
+    def project_point_on_route(
+        self,
+        route_id: UUID | str,
+        *,
+        lon: float,
+        lat: float,
+        heading_deg: float | None = None,
+        max_distance_m: float | None = None,
+    ) -> LrsProjection:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select
+                      chainage_km::float as chainage_km,
+                      position_confidence,
+                      axis_distance_m::float as axis_distance_m,
+                      is_off_route,
+                      detected_direction,
+                      axis_fraction
+                    from public.project_point_on_route(%s::uuid, %s, %s, %s, %s)
+                    """,
+                    (str(route_id), lon, lat, heading_deg, max_distance_m),
+                )
+                row = cur.fetchone()
+        if not row:
+            return LrsProjection(
+                chainage_km=None,
+                position_confidence="none",
+                axis_distance_m=None,
+                is_off_route=False,
+                detected_direction=None,
+                axis_fraction=None,
+            )
+        return LrsProjection(
+            chainage_km=row["chainage_km"],
+            position_confidence=row["position_confidence"] or "none",
+            axis_distance_m=row["axis_distance_m"],
+            is_off_route=bool(row["is_off_route"]),
+            detected_direction=row["detected_direction"],
+            axis_fraction=row["axis_fraction"],
+        )
 
     def record_video_sha256(self, video_id: UUID | str, sha256: str) -> str:
         """Guarda el SHA-256 si aún es nulo; si ya existe y difiere, falla."""
@@ -387,6 +449,7 @@ class QueueClient:
                           file_size_bytes, is_uploaded_evidence,
                           geom, speed_kmh, heading_deg, chainage_km,
                           chainage_is_estimated, position_confidence,
+                          axis_distance_m, is_off_route, detected_direction,
                           blur_score, brightness_mean, captured_at
                         )
                         values (
@@ -402,6 +465,7 @@ class QueueClient:
                           end,
                           %s, %s, %s,
                           %s, %s,
+                          %s, %s, %s,
                           %s, %s, %s
                         )
                         on conflict (run_id, frame_index) do nothing
@@ -429,6 +493,9 @@ class QueueClient:
                             f["chainage_km"],
                             bool(f.get("chainage_is_estimated", True)),
                             f["position_confidence"],
+                            f.get("axis_distance_m"),
+                            bool(f.get("is_off_route", False)),
+                            f.get("detected_direction"),
                             f["blur_score"],
                             f["brightness_mean"],
                             f["captured_at"],
@@ -472,6 +539,9 @@ class QueueClient:
                 discarded_stopped = sum(
                     int(s.get("discarded_stopped", 0)) for s in segments.values()
                 )
+                off_route_frames = sum(
+                    int(s.get("off_route_frames", 0)) for s in segments.values()
+                )
                 total_discarded = discarded_blur + discarded_exposure + discarded_stopped
 
                 cur.execute(
@@ -502,6 +572,7 @@ class QueueClient:
                     "discarded_blur": discarded_blur,
                     "discarded_exposure": discarded_exposure,
                     "discarded_stopped": discarded_stopped,
+                    "off_route_frames": off_route_frames,
                     "local_frames_bytes": local_frames_bytes,
                     "uploaded_evidence_bytes": uploaded_evidence_bytes,
                     "segments": segments,
@@ -572,6 +643,8 @@ class QueueClient:
                           timestamp_ms, survey_timestamp_ms, storage_path, sha256,
                           width, height, chainage_km::float as chainage_km,
                           chainage_is_estimated, position_confidence,
+                          axis_distance_m::float as axis_distance_m,
+                          is_off_route, detected_direction,
                           blur_score::float as blur_score,
                           captured_at,
                           extensions.ST_Y(geom) as lat,
@@ -591,6 +664,8 @@ class QueueClient:
                           timestamp_ms, survey_timestamp_ms, storage_path, sha256,
                           width, height, chainage_km::float as chainage_km,
                           chainage_is_estimated, position_confidence,
+                          axis_distance_m::float as axis_distance_m,
+                          is_off_route, detected_direction,
                           blur_score::float as blur_score,
                           captured_at,
                           extensions.ST_Y(geom) as lat,
@@ -632,7 +707,8 @@ class QueueClient:
                           detection_index, indicator_group, class_code,
                           proposed_severity, confidence, bbox, metrics,
                           geom, chainage_km, chainage_is_estimated,
-                          position_confidence, observed_at,
+                          position_confidence, axis_distance_m, is_off_route,
+                          detected_direction, observed_at,
                           model_name, model_version
                         )
                         values (
@@ -646,6 +722,7 @@ class QueueClient:
                             else null
                           end,
                           %s, %s,
+                          %s, %s, %s,
                           %s, %s,
                           %s, %s
                         )
@@ -671,6 +748,9 @@ class QueueClient:
                             row["chainage_km"],
                             bool(row.get("chainage_is_estimated", True)),
                             row["position_confidence"],
+                            row.get("axis_distance_m"),
+                            bool(row.get("is_off_route", False)),
+                            row.get("detected_direction"),
                             row["observed_at"],
                             row["model_name"],
                             row["model_version"],

@@ -77,6 +77,7 @@ Migraciones en [supabase/migrations/](../supabase/migrations/):
 - Hito 1.3 (estados `paso_no_implementado`/`not_implemented`, `recorded_at`/`rotation_degrees`/`is_vfr`, `quality_summary`, bucket privado `survey-frames`): [20261209003000_hito_1_3_frames_gps_and_stub_status.sql](../supabase/migrations/20261209003000_hito_1_3_frames_gps_and_stub_status.sql)
 - Ajustes Hito 1.3 (`error_no_recuperable`, retiro de NMEA, `quality_config`, `file_size_bytes`/`is_uploaded_evidence`): [20261209013000_hito_1_3_fixes_local_cache_and_non_recoverable.sql](../supabase/migrations/20261209013000_hito_1_3_fixes_local_cache_and_non_recoverable.sql)
 - Hito 1.5 (`observations_map_view`, `get_survey_track_geojson`, `validate_observation`): [20261209030000_hito_1_5_results_map_and_validation.sql](../supabase/migrations/20261209030000_hito_1_5_results_map_and_validation.sql)
+- Hito 2.1 (`route_milestones`, `project_point_on_route` LRS con mojones B/C y detección de sentido/fuera de ruta): [20261209040000_hito_2_1_routes_milestones_lrs.sql](../supabase/migrations/20261209040000_hito_2_1_routes_milestones_lrs.sql)
 
 Tablas principales:
 

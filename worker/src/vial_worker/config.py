@@ -43,3 +43,6 @@ class WorkerSettings(BaseSettings):
     group_max_distance_meters: float = Field(default=12.0, ge=0.0)
     group_max_frame_gap: int = Field(default=2, ge=0)
     group_max_time_gap_ms: int = Field(default=5000, ge=0)
+
+    # Referencia lineal y fuera de ruta (Hito 2.1)
+    off_route_threshold_m: float = Field(default=30.0, gt=0.0)

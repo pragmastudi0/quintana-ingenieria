@@ -73,7 +73,7 @@ export default async function PanelPage() {
               Plataforma de Inspección y Trazabilidad Vial
             </p>
             <h1 className="text-xl font-semibold text-[#162328]">
-              Panel principal · Etapa 1
+              Panel principal · Trazabilidad Vial
             </h1>
           </div>
 
@@ -114,6 +114,12 @@ export default async function PanelPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
+            <Link
+              href="/rutas"
+              className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
+            >
+              Rutas y mojones
+            </Link>
             <Link
               href="/relevamientos"
               className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"

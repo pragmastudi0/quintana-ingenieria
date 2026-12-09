@@ -48,7 +48,11 @@ export async function middleware(request: NextRequest) {
 
   if (
     !user &&
-    (pathname.startsWith("/panel") || pathname.startsWith("/relevamientos"))
+    (pathname.startsWith("/panel") ||
+      pathname.startsWith("/relevamientos") ||
+      pathname.startsWith("/rutas") ||
+      pathname.startsWith("/demarcacion") ||
+      pathname.startsWith("/informes"))
   ) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
