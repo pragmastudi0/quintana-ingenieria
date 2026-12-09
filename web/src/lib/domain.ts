@@ -1,0 +1,25 @@
+export const PILOT_WARNING_BANNER =
+  "Modelo en prueba – resultados no validados";
+
+export const SIMULATED_RESULT_BANNER =
+  "Resultado simulado – no es una detección real";
+
+export const PRODUCT_LIMITATIONS_TEXT =
+  "Esta plataforma no mide profundidad de baches, IRI ni retrorreflexión reglamentaria (EN 1436). El estado de la demarcación es un índice visual de desgaste.";
+
+export const STAGE_1_ALLOWED_POSITION_CONFIDENCE = ["B", "C", "none"] as const;
+
+export type Stage1PositionConfidence =
+  (typeof STAGE_1_ALLOWED_POSITION_CONFIDENCE)[number];
+
+export function formatChainageLabel(
+  km: number | null,
+  isEstimated: boolean,
+): string {
+  if (km === null || Number.isNaN(km)) {
+    return "Sin progresiva";
+  }
+
+  const formatted = km.toFixed(3).replace(".", ",");
+  return isEstimated ? `km ${formatted} (estimada)` : `km ${formatted}`;
+}

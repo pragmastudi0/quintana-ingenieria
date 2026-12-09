@@ -1,0 +1,150 @@
+import { redirect } from "next/navigation";
+import { SignOutButton } from "@/components/SignOutButton";
+import { PILOT_WARNING_BANNER, PRODUCT_LIMITATIONS_TEXT } from "@/lib/domain";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { createClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+
+const MILESTONES = [
+  { id: "1.0", title: "Base, PWA, Auth y PostGIS", status: "Activo" },
+  { id: "1.1", title: "Relevamiento y carga TUS reanudable", status: "Próximo" },
+  { id: "1.2", title: "Cola PostgreSQL y worker Docker", status: "Pendiente" },
+  { id: "1.3", title: "Fotogramas, capítulos GoPro y GPS", status: "Pendiente" },
+  { id: "1.4", title: "Detección inicial (Mock + RF-DETR)", status: "Pendiente" },
+  { id: "1.5", title: "Galería, mapa MapLibre y validación", status: "Pendiente" },
+];
+
+export default async function PanelPage() {
+  if (!isSupabaseConfigured()) {
+    return (
+      <main className="mx-auto max-w-4xl px-6 py-12">
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-6 text-amber-950">
+          <h1 className="text-lg font-semibold">Configuración pendiente</h1>
+          <p className="mt-2 text-sm">
+            Configurá <code>NEXT_PUBLIC_SUPABASE_URL</code> y{" "}
+            <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> para conectar la
+            autenticación y la base de datos PostGIS.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { data: organizations, error: orgError } = await supabase
+    .from("organizations")
+    .select("id, name, slug")
+    .order("created_at", { ascending: true });
+
+  const activeOrg = organizations?.[0] ?? null;
+
+  return (
+    <div className="min-h-screen bg-[#F8F7F4]">
+      <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-900">
+        {PILOT_WARNING_BANNER}
+      </div>
+
+      <header className="border-b border-[#E3DFD6] bg-white">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+              Plataforma de Inspección y Trazabilidad Vial
+            </p>
+            <h1 className="text-xl font-semibold text-[#162328]">
+              Panel principal · Etapa 1
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="text-right text-xs text-[#526066]">
+              <p className="font-medium text-[#162328]">{user.email}</p>
+              <p>{activeOrg ? activeOrg.name : "Sin organización asignada"}</p>
+            </div>
+            <SignOutButton />
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
+        {orgError && (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            No se pudo consultar la organización (verificá que las migraciones de
+            Supabase estén aplicadas): {orgError.message}
+          </div>
+        )}
+
+        {!orgError && !activeOrg && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            Tu usuario inició sesión correctamente, pero todavía no está vinculado
+            a una organización en <code>organization_members</code>. Ejecutá el
+            vínculo indicado en <code>supabase/seed.sql</code> para habilitar RLS.
+          </div>
+        )}
+
+        <section className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-2xl border border-[#DFDBD2] bg-white p-6">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-[#0F3D4C]">
+              Alcance del prototipo
+            </h2>
+            <p className="mt-2 text-sm text-[#39464B]">
+              Evidencia técnica georreferenciada y fechada del estado del
+              pavimento para tres indicadores: <strong>fisuras</strong>,{" "}
+              <strong>baches</strong> y{" "}
+              <strong>estado visual de la demarcación</strong>.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-[#DFDBD2] bg-white p-6">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-[#0F3D4C]">
+              Límites técnicos declarados
+            </h2>
+            <p className="mt-2 text-sm text-[#39464B]">
+              {PRODUCT_LIMITATIONS_TEXT}
+            </p>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-[#0F3D4C]">
+            Hitos de la Etapa 1
+          </h2>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {MILESTONES.map((m) => (
+              <div
+                key={m.id}
+                className="rounded-xl border border-[#E6E2D9] bg-[#FAF9F6] p-4"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#0F3D4C]">
+                    Hito {m.id}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                      m.status === "Activo"
+                        ? "bg-[#0F3D4C] text-white"
+                        : "bg-[#EAE6DC] text-[#526066]"
+                    }`}
+                  >
+                    {m.status}
+                  </span>
+                </div>
+                <p className="mt-2 text-sm font-medium text-[#162328]">
+                  {m.title}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
