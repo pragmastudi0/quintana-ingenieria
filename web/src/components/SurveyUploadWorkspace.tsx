@@ -65,6 +65,21 @@ interface SurveyUploadWorkspaceProps {
   initialRuns: ExistingRunRow[];
 }
 
+function generateUuid(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0"));
+  return `${hex.slice(0, 4).join("")}-${hex.slice(4, 6).join("")}-${hex.slice(6, 8).join("")}-${hex.slice(8, 10).join("")}-${hex.slice(10, 16).join("")}`;
+}
+
 export function SurveyUploadWorkspace({
   orgId,
   surveyId,
@@ -99,6 +114,7 @@ export function SurveyUploadWorkspace({
   );
   const [runs, setRuns] = useState<ExistingRunRow[]>(initialRuns);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [isPreparingFiles, setIsPreparingFiles] = useState(false);
   const [isStartingProcessing, setIsStartingProcessing] = useState(false);
 
   const hasUploadedVideo = videos.some((v) => v.status === "uploaded");
@@ -187,99 +203,112 @@ export function SurveyUploadWorkspace({
     await handle.start();
   }
 
-  async function handleFilesSelected(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return;
+  async function handleFilesSelected(selected: File[]) {
+    if (selected.length === 0) return;
     setGlobalError(null);
+    setIsPreparingFiles(true);
 
-    const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      setGlobalError("Tu sesión expiró. Volvé a iniciar sesión.");
-      return;
-    }
-
-    const selected = Array.from(fileList);
-    const maxChapter = videos.reduce(
-      (max, v) => Math.max(max, v.chapterIndex),
-      0,
-    );
-    const assigned = sortAndAssignChapters(selected, maxChapter + 1);
-
-    for (const entry of assigned) {
-      // Si ya existe un video pausado con el mismo nombre y tamaño, reanudamos ese registro.
-      const resumableExisting = videos.find(
-        (v) =>
-          v.status !== "uploaded" &&
-          v.filename === entry.file.name &&
-          v.fileSizeBytes === entry.file.size,
-      );
-
-      const meta = await readBrowserVideoMetadata(entry.file);
-
-      if (resumableExisting) {
-        localFilesRef.current.set(resumableExisting.id, entry.file);
-        updateVideoState(resumableExisting.id, {
-          durationSeconds: meta.durationSeconds ?? resumableExisting.durationSeconds,
-          width: meta.width ?? resumableExisting.width,
-          height: meta.height ?? resumableExisting.height,
-        });
-        await startTusUploadForItem(resumableExisting, entry.file, meta);
-        continue;
+    try {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        setGlobalError("Tu sesión expiró. Volvé a iniciar sesión.");
+        return;
       }
 
-      const videoId = crypto.randomUUID();
-      const storagePath = buildVideoStoragePath(
-        orgId,
-        surveyId,
-        videoId,
-        entry.file.name,
+      let currentVideos = videos;
+      const maxChapter = currentVideos.reduce(
+        (max, v) => Math.max(max, v.chapterIndex),
+        0,
       );
+      const assigned = sortAndAssignChapters(selected, maxChapter + 1);
 
-      const { error: insertError } = await supabase.from("survey_videos").insert({
-        id: videoId,
-        org_id: orgId,
-        survey_id: surveyId,
-        chapter_index: entry.chapterIndex,
-        recording_group_id: entry.recordingGroupId,
-        storage_bucket: "survey-videos",
-        storage_path: storagePath,
-        original_filename: entry.file.name,
-        file_size_bytes: entry.file.size,
-        mime_type: entry.file.type || "video/mp4",
-        duration_seconds: meta.durationSeconds,
-        width: meta.width,
-        height: meta.height,
-        upload_status: "uploading",
-        uploaded_by: user.id,
-      });
-
-      if (insertError) {
-        setGlobalError(
-          `No se pudo registrar ${entry.file.name}: ${insertError.message}`,
+      for (const entry of assigned) {
+        // Si ya existe un video pausado con el mismo nombre y tamaño, reanudamos ese registro.
+        const resumableExisting = currentVideos.find(
+          (v) =>
+            v.status !== "uploaded" &&
+            v.filename === entry.file.name &&
+            v.fileSizeBytes === entry.file.size,
         );
-        continue;
+
+        const meta = await readBrowserVideoMetadata(entry.file);
+
+        if (resumableExisting) {
+          localFilesRef.current.set(resumableExisting.id, entry.file);
+          updateVideoState(resumableExisting.id, {
+            durationSeconds:
+              meta.durationSeconds ?? resumableExisting.durationSeconds,
+            width: meta.width ?? resumableExisting.width,
+            height: meta.height ?? resumableExisting.height,
+          });
+          await startTusUploadForItem(resumableExisting, entry.file, meta);
+          continue;
+        }
+
+        const videoId = generateUuid();
+        const storagePath = buildVideoStoragePath(
+          orgId,
+          surveyId,
+          videoId,
+          entry.file.name,
+        );
+
+        const { error: insertError } = await supabase
+          .from("survey_videos")
+          .insert({
+            id: videoId,
+            org_id: orgId,
+            survey_id: surveyId,
+            chapter_index: entry.chapterIndex,
+            recording_group_id: entry.recordingGroupId,
+            storage_bucket: "survey-videos",
+            storage_path: storagePath,
+            original_filename: entry.file.name,
+            file_size_bytes: entry.file.size,
+            mime_type: entry.file.type || "video/mp4",
+            duration_seconds: meta.durationSeconds,
+            width: meta.width,
+            height: meta.height,
+            upload_status: "uploading",
+            uploaded_by: user.id,
+          });
+
+        if (insertError) {
+          setGlobalError(
+            `No se pudo registrar ${entry.file.name}: ${insertError.message}`,
+          );
+          continue;
+        }
+
+        const newItem: UploadItemState = {
+          id: videoId,
+          chapterIndex: entry.chapterIndex,
+          recordingGroupId: entry.recordingGroupId,
+          filename: entry.file.name,
+          fileSizeBytes: entry.file.size,
+          durationSeconds: meta.durationSeconds,
+          width: meta.width,
+          height: meta.height,
+          storagePath,
+          bytesUploaded: 0,
+          status: "uploading",
+          errorMessage: null,
+        };
+
+        localFilesRef.current.set(videoId, entry.file);
+        currentVideos = [...currentVideos, newItem];
+        setVideos((prev) => [...prev, newItem]);
+        await startTusUploadForItem(newItem, entry.file, meta);
       }
-
-      const newItem: UploadItemState = {
-        id: videoId,
-        chapterIndex: entry.chapterIndex,
-        recordingGroupId: entry.recordingGroupId,
-        filename: entry.file.name,
-        fileSizeBytes: entry.file.size,
-        durationSeconds: meta.durationSeconds,
-        width: meta.width,
-        height: meta.height,
-        storagePath,
-        bytesUploaded: 0,
-        status: "uploading",
-        errorMessage: null,
-      };
-
-      localFilesRef.current.set(videoId, entry.file);
-      setVideos((prev) => [...prev, newItem]);
-      await startTusUploadForItem(newItem, entry.file, meta);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Error inesperado al cargar el video.";
+      setGlobalError(msg);
+    } finally {
+      setIsPreparingFiles(false);
     }
   }
 
@@ -358,7 +387,8 @@ export function SurveyUploadWorkspace({
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            void handleFilesSelected(e.dataTransfer.files);
+            const droppedFiles = Array.from(e.dataTransfer.files);
+            void handleFilesSelected(droppedFiles);
           }}
           className="mt-4 rounded-xl border-2 border-dashed border-[#C9C4B8] bg-[#FAF9F6] p-8 text-center"
         >
@@ -371,23 +401,24 @@ export function SurveyUploadWorkspace({
             reanudar sin empezar de cero.
           </p>
           <input
+            id="video-file-input"
             ref={fileInputRef}
             type="file"
             accept="video/mp4,video/quicktime,.mp4,.mov"
             multiple
             onChange={(e) => {
-              void handleFilesSelected(e.target.files);
+              const selectedFiles = Array.from(e.target.files ?? []);
               e.target.value = "";
+              void handleFilesSelected(selectedFiles);
             }}
-            className="hidden"
+            className="sr-only"
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="mt-4 rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39]"
+          <label
+            htmlFor="video-file-input"
+            className="mt-4 inline-block cursor-pointer rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39]"
           >
-            Seleccionar video(s)
-          </button>
+            {isPreparingFiles ? "Preparando archivos..." : "Seleccionar video(s)"}
+          </label>
         </div>
 
         {globalError && (
