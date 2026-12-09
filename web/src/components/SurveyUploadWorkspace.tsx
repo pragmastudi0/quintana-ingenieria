@@ -1,0 +1,545 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  PILOT_WARNING_BANNER,
+  PROCESSING_STATUS_LABELS,
+} from "@/lib/domain";
+import { createClient } from "@/lib/supabase/client";
+import { getSupabaseEnv } from "@/lib/supabase/env";
+import {
+  buildVideoStoragePath,
+  createResumableVideoUpload,
+  getSupabaseTusEndpoint,
+  type ResumableUploadHandle,
+} from "@/lib/tus-upload";
+import {
+  formatBytes,
+  formatDuration,
+  readBrowserVideoMetadata,
+  sortAndAssignChapters,
+} from "@/lib/video-files";
+
+export interface ExistingVideoRow {
+  id: string;
+  chapter_index: number;
+  recording_group_id: string | null;
+  original_filename: string;
+  file_size_bytes: number;
+  duration_seconds: number | null;
+  width: number | null;
+  height: number | null;
+  storage_path: string;
+  upload_status: string;
+}
+
+export interface ExistingRunRow {
+  id: string;
+  video_id: string;
+  model_name: string;
+  model_version: string;
+  status: string;
+  created_at: string;
+}
+
+interface UploadItemState {
+  id: string;
+  chapterIndex: number;
+  recordingGroupId: string | null;
+  filename: string;
+  fileSizeBytes: number;
+  durationSeconds: number | null;
+  width: number | null;
+  height: number | null;
+  storagePath: string;
+  bytesUploaded: number;
+  status: "uploading" | "paused" | "uploaded" | "error";
+  errorMessage: string | null;
+}
+
+interface SurveyUploadWorkspaceProps {
+  orgId: string;
+  surveyId: string;
+  initialVideos: ExistingVideoRow[];
+  initialRuns: ExistingRunRow[];
+}
+
+export function SurveyUploadWorkspace({
+  orgId,
+  surveyId,
+  initialVideos,
+  initialRuns,
+}: SurveyUploadWorkspaceProps) {
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const handlesRef = useRef<Map<string, ResumableUploadHandle>>(new Map());
+  const localFilesRef = useRef<Map<string, File>>(new Map());
+
+  const [videos, setVideos] = useState<UploadItemState[]>(() =>
+    initialVideos.map((v) => ({
+      id: v.id,
+      chapterIndex: v.chapter_index,
+      recordingGroupId: v.recording_group_id,
+      filename: v.original_filename,
+      fileSizeBytes: v.file_size_bytes,
+      durationSeconds: v.duration_seconds,
+      width: v.width,
+      height: v.height,
+      storagePath: v.storage_path,
+      bytesUploaded: v.upload_status === "uploaded" ? v.file_size_bytes : 0,
+      status:
+        v.upload_status === "uploaded"
+          ? "uploaded"
+          : v.upload_status === "failed"
+            ? "error"
+            : "paused",
+      errorMessage: null,
+    })),
+  );
+  const [runs, setRuns] = useState<ExistingRunRow[]>(initialRuns);
+  const [globalError, setGlobalError] = useState<string | null>(null);
+  const [isStartingProcessing, setIsStartingProcessing] = useState(false);
+
+  const hasUploadedVideo = videos.some((v) => v.status === "uploaded");
+  const hasActiveUpload = videos.some((v) => v.status === "uploading");
+
+  function updateVideoState(
+    videoId: string,
+    patch: Partial<UploadItemState>,
+  ) {
+    setVideos((prev) =>
+      prev.map((item) => (item.id === videoId ? { ...item, ...patch } : item)),
+    );
+  }
+
+  async function startTusUploadForItem(
+    item: UploadItemState,
+    file: File,
+    meta: { durationSeconds: number | null; width: number | null; height: number | null },
+  ) {
+    const supabase = createClient();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (!session?.access_token) {
+      updateVideoState(item.id, {
+        status: "error",
+        errorMessage: "Sesión expirada. Iniciá sesión nuevamente para reanudar.",
+      });
+      return;
+    }
+
+    const { url: supabaseUrl } = getSupabaseEnv();
+    const endpoint = getSupabaseTusEndpoint(supabaseUrl);
+    const fingerprintKey = `${surveyId}:${item.id}:${file.name}:${file.size}:${file.lastModified}`;
+
+    updateVideoState(item.id, { status: "uploading", errorMessage: null });
+
+    const handle = createResumableVideoUpload({
+      file,
+      filename: item.filename,
+      mimeType: file.type || "video/mp4",
+      objectPath: item.storagePath,
+      endpoint,
+      accessToken: session.access_token,
+      fingerprintKey,
+      onProgress(bytesUploaded) {
+        updateVideoState(item.id, { bytesUploaded, status: "uploading" });
+      },
+      async onSuccess() {
+        handlesRef.current.delete(item.id);
+        const { error: updateError } = await supabase
+          .from("survey_videos")
+          .update({
+            upload_status: "uploaded",
+            duration_seconds: meta.durationSeconds,
+            width: meta.width,
+            height: meta.height,
+          })
+          .eq("id", item.id);
+
+        if (updateError) {
+          updateVideoState(item.id, {
+            status: "error",
+            errorMessage: `Archivo subido, pero falló el registro: ${updateError.message}`,
+          });
+          return;
+        }
+
+        updateVideoState(item.id, {
+          bytesUploaded: item.fileSizeBytes,
+          status: "uploaded",
+          errorMessage: null,
+        });
+        router.refresh();
+      },
+      onError(err) {
+        updateVideoState(item.id, {
+          status: "paused",
+          errorMessage: `Carga pausada por error de red: ${err.message}. Podés reanudar sin perder lo subido.`,
+        });
+      },
+    });
+
+    handlesRef.current.set(item.id, handle);
+    await handle.start();
+  }
+
+  async function handleFilesSelected(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setGlobalError(null);
+
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      setGlobalError("Tu sesión expiró. Volvé a iniciar sesión.");
+      return;
+    }
+
+    const selected = Array.from(fileList);
+    const maxChapter = videos.reduce(
+      (max, v) => Math.max(max, v.chapterIndex),
+      0,
+    );
+    const assigned = sortAndAssignChapters(selected, maxChapter + 1);
+
+    for (const entry of assigned) {
+      // Si ya existe un video pausado con el mismo nombre y tamaño, reanudamos ese registro.
+      const resumableExisting = videos.find(
+        (v) =>
+          v.status !== "uploaded" &&
+          v.filename === entry.file.name &&
+          v.fileSizeBytes === entry.file.size,
+      );
+
+      const meta = await readBrowserVideoMetadata(entry.file);
+
+      if (resumableExisting) {
+        localFilesRef.current.set(resumableExisting.id, entry.file);
+        updateVideoState(resumableExisting.id, {
+          durationSeconds: meta.durationSeconds ?? resumableExisting.durationSeconds,
+          width: meta.width ?? resumableExisting.width,
+          height: meta.height ?? resumableExisting.height,
+        });
+        await startTusUploadForItem(resumableExisting, entry.file, meta);
+        continue;
+      }
+
+      const videoId = crypto.randomUUID();
+      const storagePath = buildVideoStoragePath(
+        orgId,
+        surveyId,
+        videoId,
+        entry.file.name,
+      );
+
+      const { error: insertError } = await supabase.from("survey_videos").insert({
+        id: videoId,
+        org_id: orgId,
+        survey_id: surveyId,
+        chapter_index: entry.chapterIndex,
+        recording_group_id: entry.recordingGroupId,
+        storage_bucket: "survey-videos",
+        storage_path: storagePath,
+        original_filename: entry.file.name,
+        file_size_bytes: entry.file.size,
+        mime_type: entry.file.type || "video/mp4",
+        duration_seconds: meta.durationSeconds,
+        width: meta.width,
+        height: meta.height,
+        upload_status: "uploading",
+        uploaded_by: user.id,
+      });
+
+      if (insertError) {
+        setGlobalError(
+          `No se pudo registrar ${entry.file.name}: ${insertError.message}`,
+        );
+        continue;
+      }
+
+      const newItem: UploadItemState = {
+        id: videoId,
+        chapterIndex: entry.chapterIndex,
+        recordingGroupId: entry.recordingGroupId,
+        filename: entry.file.name,
+        fileSizeBytes: entry.file.size,
+        durationSeconds: meta.durationSeconds,
+        width: meta.width,
+        height: meta.height,
+        storagePath,
+        bytesUploaded: 0,
+        status: "uploading",
+        errorMessage: null,
+      };
+
+      localFilesRef.current.set(videoId, entry.file);
+      setVideos((prev) => [...prev, newItem]);
+      await startTusUploadForItem(newItem, entry.file, meta);
+    }
+  }
+
+  async function handlePause(videoId: string) {
+    const handle = handlesRef.current.get(videoId);
+    if (handle) {
+      await handle.pause();
+    }
+    updateVideoState(videoId, { status: "paused" });
+  }
+
+  async function handleResume(item: UploadItemState) {
+    const file = localFilesRef.current.get(item.id);
+    if (!file) {
+      setGlobalError(
+        `Para reanudar "${item.filename}" después de recargar la página, volvé a seleccionar el mismo archivo desde tu dispositivo: TUS continuará desde el último fragmento guardado.`,
+      );
+      fileInputRef.current?.click();
+      return;
+    }
+
+    await startTusUploadForItem(item, file, {
+      durationSeconds: item.durationSeconds,
+      width: item.width,
+      height: item.height,
+    });
+  }
+
+  async function handleStartProcessing() {
+    setGlobalError(null);
+    setIsStartingProcessing(true);
+
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.rpc("start_survey_processing", {
+        p_survey_id: surveyId,
+        p_model_name: "mock",
+        p_model_version: "0.1.0",
+        p_pipeline_version: "1.0",
+      });
+
+      if (error) {
+        setGlobalError(error.message);
+        return;
+      }
+
+      if (Array.isArray(data)) {
+        setRuns(data as ExistingRunRow[]);
+      }
+      router.refresh();
+    } catch {
+      setGlobalError("Error inesperado al encolar el procesamiento.");
+    } finally {
+      setIsStartingProcessing(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+              Paso 2 · Carga directa reanudable (TUS)
+            </p>
+            <h2 className="mt-1 text-lg font-semibold text-[#162328]">
+              Videos del relevamiento
+            </h2>
+          </div>
+          <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
+            {PILOT_WARNING_BANNER}
+          </span>
+        </div>
+
+        <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            void handleFilesSelected(e.dataTransfer.files);
+          }}
+          className="mt-4 rounded-xl border-2 border-dashed border-[#C9C4B8] bg-[#FAF9F6] p-8 text-center"
+        >
+          <p className="text-sm font-medium text-[#162328]">
+            Arrastrá tus videos acá o elegilos desde el dispositivo
+          </p>
+          <p className="mt-1 text-xs text-[#526066]">
+            MP4 o MOV · El archivo sube directo a Supabase Storage (fragmentos
+            de 6 MiB, nunca pasa por Vercel). Si se corta la conexión, podés
+            reanudar sin empezar de cero.
+          </p>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="video/mp4,video/quicktime,.mp4,.mov"
+            multiple
+            onChange={(e) => {
+              void handleFilesSelected(e.target.files);
+              e.target.value = "";
+            }}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="mt-4 rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39]"
+          >
+            Seleccionar video(s)
+          </button>
+        </div>
+
+        {globalError && (
+          <p
+            role="alert"
+            className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700"
+          >
+            {globalError}
+          </p>
+        )}
+
+        <div className="mt-6 space-y-3">
+          {videos.map((item) => {
+            const pct =
+              item.fileSizeBytes > 0
+                ? Math.min(
+                    100,
+                    Math.round((item.bytesUploaded / item.fileSizeBytes) * 100),
+                  )
+                : 0;
+
+            return (
+              <div
+                key={item.id}
+                className="rounded-xl border border-[#E3DFD6] bg-[#FAF9F6] p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-[#0F3D4C]/10 px-2 py-0.5 text-xs font-semibold text-[#0F3D4C]">
+                        Cap. {item.chapterIndex}
+                      </span>
+                      <span className="font-medium text-[#162328]">
+                        {item.filename}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#526066]">
+                      Tamaño: {formatBytes(item.fileSizeBytes)} · Duración:{" "}
+                      {formatDuration(item.durationSeconds)}
+                      {item.width && item.height
+                        ? ` · ${item.width}×${item.height}`
+                        : ""}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {item.status === "uploading" && (
+                      <button
+                        type="button"
+                        onClick={() => void handlePause(item.id)}
+                        className="rounded-lg border border-[#C9C4B8] bg-white px-3 py-1 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]"
+                      >
+                        Pausar
+                      </button>
+                    )}
+                    {(item.status === "paused" || item.status === "error") && (
+                      <button
+                        type="button"
+                        onClick={() => void handleResume(item)}
+                        className="rounded-lg bg-[#0F3D4C] px-3 py-1 text-xs font-medium text-white hover:bg-[#0B2E39]"
+                      >
+                        Reanudar
+                      </button>
+                    )}
+                    {item.status === "uploaded" && (
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                        Video recibido
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#E3DFD6]">
+                    <div
+                      className={`h-full transition-all ${
+                        item.status === "uploaded"
+                          ? "bg-emerald-600"
+                          : "bg-[#0F3D4C]"
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <div className="mt-1 flex justify-between text-xs text-[#526066]">
+                    <span>
+                      {formatBytes(item.bytesUploaded)} /{" "}
+                      {formatBytes(item.fileSizeBytes)}
+                    </span>
+                    <span>{pct}%</span>
+                  </div>
+                </div>
+
+                {item.errorMessage && (
+                  <p className="mt-2 text-xs text-amber-800">
+                    {item.errorMessage}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
+        <div>
+          <h3 className="text-base font-semibold text-[#162328]">
+            Paso 3 · Iniciar procesamiento
+          </h3>
+          <p className="mt-1 text-xs text-[#526066]">
+            Encola el relevamiento en PostgreSQL para que el worker (Hito 1.2)
+            valide el archivo, calcule el SHA-256 inmutable y procese los
+            fotogramas.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleStartProcessing()}
+          disabled={!hasUploadedVideo || hasActiveUpload || isStartingProcessing}
+          className="rounded-lg bg-[#0F3D4C] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#0B2E39] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isStartingProcessing ? "Encolando..." : "Iniciar procesamiento"}
+        </button>
+      </div>
+
+      {runs.length > 0 && (
+        <div className="rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-[#0F3D4C]">
+            Corridas registradas
+          </h3>
+          <div className="mt-3 space-y-2">
+            {runs.map((run) => (
+              <div
+                key={run.id}
+                className="flex items-center justify-between rounded-xl border border-[#E6E2D9] bg-[#FAF9F6] px-4 py-3 text-sm"
+              >
+                <div>
+                  <span className="font-medium text-[#162328]">
+                    Corrida {run.id.slice(0, 8)}
+                  </span>
+                  <span className="ml-2 text-xs text-[#526066]">
+                    Modelo: {run.model_name} v{run.model_version}
+                  </span>
+                </div>
+                <span className="rounded-full bg-[#0F3D4C] px-3 py-0.5 text-xs font-medium text-white">
+                  {PROCESSING_STATUS_LABELS[run.status] ?? run.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

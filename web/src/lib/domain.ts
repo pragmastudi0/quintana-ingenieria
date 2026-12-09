@@ -7,6 +7,21 @@ export const SIMULATED_RESULT_BANNER =
 export const PRODUCT_LIMITATIONS_TEXT =
   "Esta plataforma no mide profundidad de baches, IRI ni retrorreflexión reglamentaria (EN 1436). El estado de la demarcación es un índice visual de desgaste.";
 
+export const DEFAULT_CAMERA_MODEL =
+  "iPhone (Cámara nativa, 4K 30 fps, HDR apagado, lente 1×)";
+
+export const PROCESSING_STATUS_LABELS: Record<string, string> = {
+  video_recibido: "Video recibido",
+  archivo_validado: "Archivo validado",
+  en_cola: "En cola",
+  procesando: "Procesando",
+  analisis_geoespacial: "Análisis geoespacial",
+  revision_pendiente: "Revisión pendiente",
+  finalizado: "Finalizado",
+  error_recuperable: "Error recuperable",
+  cancelado: "Cancelado",
+};
+
 export const STAGE_1_ALLOWED_POSITION_CONFIDENCE = ["B", "C", "none"] as const;
 
 export type Stage1PositionConfidence =

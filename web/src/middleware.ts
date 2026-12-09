@@ -46,7 +46,10 @@ export async function middleware(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
 
-  if (!user && pathname.startsWith("/panel")) {
+  if (
+    !user &&
+    (pathname.startsWith("/panel") || pathname.startsWith("/relevamientos"))
+  ) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
