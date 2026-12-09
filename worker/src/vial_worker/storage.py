@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -291,6 +291,48 @@ def upload_evidence_frame(
     http_client = client or httpx.Client(timeout=httpx.Timeout(20.0, read=60.0))
     try:
         response = http_client.post(url, headers=headers, content=jpeg_bytes)
+        if response.status_code in (400, 404):
+            raise NonRecoverableStorageError(
+                f"Bucket o ruta inválida en Storage ({bucket}/{clean_path}): "
+                f"HTTP {response.status_code}"
+            )
+        response.raise_for_status()
+        return clean_path
+    finally:
+        if own_client:
+            http_client.close()
+
+
+def upload_derivative_video(
+    *,
+    supabase_url: str,
+    service_role_key: str,
+    storage_path: str,
+    file_path: Path,
+    bucket: str = "survey-derivatives",
+    client: httpx.Client | None = None,
+) -> str:
+    """Sube un video derivado MP4 por streaming al bucket privado usando service_role."""
+    clean_base = supabase_url.rstrip("/")
+    clean_path = storage_path.lstrip("/")
+    url = f"{clean_base}/storage/v1/object/{bucket}/{clean_path}"
+    size_bytes = file_path.stat().st_size
+    headers = {
+        "Authorization": f"Bearer {service_role_key}",
+        "apikey": service_role_key,
+        "Content-Type": "video/mp4",
+        "Content-Length": str(size_bytes),
+        "x-upsert": "true",
+    }
+
+    def _stream_chunks() -> Iterator[bytes]:
+        with file_path.open("rb") as fh:
+            yield from iter(lambda: fh.read(1024 * 1024), b"")
+
+    own_client = client is None
+    http_client = client or httpx.Client(timeout=httpx.Timeout(30.0, write=300.0, read=120.0))
+    try:
+        response = http_client.post(url, headers=headers, content=_stream_chunks())
         if response.status_code in (400, 404):
             raise NonRecoverableStorageError(
                 f"Bucket o ruta inválida en Storage ({bucket}/{clean_path}): "

@@ -61,9 +61,11 @@ from vial_worker.storage import (
     download_and_hash_video,
     save_local_frame,
     sha256_bytes,
+    upload_derivative_video,
     upload_evidence_frame,
     wait_with_abort,
 )
+from vial_worker.video_labeler import generate_chainage_ass, render_labeled_video
 
 
 def _check_aborted(is_aborted: Callable[[], bool]) -> None:
@@ -318,18 +320,31 @@ def handle_validate_video(
     run_id = str(job["run_id"])
     next_jobs = [
         {
-            "job_type": "extract_frames",
-            "segment_index": seg.index,
-            "segment_start_seconds": seg.start_seconds,
-            "segment_end_seconds": seg.end_seconds,
-            "idempotency_key": f"{run_id}:extract_frames:{seg.index}",
+            "job_type": "render_labeled_video",
+            "segment_index": 0,
+            "segment_start_seconds": 0.0,
+            "segment_end_seconds": float(effective_duration or 0.0),
+            "idempotency_key": f"{run_id}:render_labeled_video:0",
             "payload": {
                 "sha256": sha256,
+                "duration_seconds": effective_duration,
+            },
+        },
+        *[
+            {
+                "job_type": "extract_frames",
+                "segment_index": seg.index,
                 "segment_start_seconds": seg.start_seconds,
                 "segment_end_seconds": seg.end_seconds,
-            },
-        }
-        for seg in segments
+                "idempotency_key": f"{run_id}:extract_frames:{seg.index}",
+                "payload": {
+                    "sha256": sha256,
+                    "segment_start_seconds": seg.start_seconds,
+                    "segment_end_seconds": seg.end_seconds,
+                },
+            }
+            for seg in segments
+        ],
     ]
 
     cache_label = "caché local" if cached.cache_hit else "descarga por streaming"
@@ -1038,8 +1053,10 @@ def handle_detect_defects(
         detector_notice=det_meta.fallback_reason,
     )
 
-    remaining = queue.count_pending_jobs(run_id, job["id"])
-    if remaining == 0:
+    detect_pending = queue.count_pending_jobs(
+        run_id, job["id"], exclude_job_types=["render_labeled_video"]
+    )
+    if detect_pending == 0:
         paint_seg_count = 0
         if survey.route_id is not None:
             metric_rows = queue.list_run_paint_metrics_with_chainage(run_id)
@@ -1077,6 +1094,9 @@ def handle_detect_defects(
             to_status="analisis_geoespacial",
             message="Consolidando observaciones agrupadas e índices geoespaciales",
         )
+
+    total_remaining = queue.count_pending_jobs(run_id, job["id"])
+    if total_remaining == 0:
         completion_note = (
             f"Tramo {seg_idx} completado; sin observaciones detectadas en la corrida."
             if total_obs_count == 0
@@ -1112,6 +1132,180 @@ def handle_detect_defects(
         )
 
 
+def handle_render_labeled_video(
+    job: dict[str, Any],
+    queue: QueueClient,
+    settings: WorkerSettings,
+    is_aborted: Callable[[], bool],
+) -> None:
+    """Genera copia derivada 1080p H.264 con rótulo de progresiva en una pasada FFmpeg."""
+    _check_aborted(is_aborted)
+    run_id = str(job["run_id"])
+    video = queue.get_video_record(job["video_id"])
+    survey = queue.get_survey_record(video.survey_id)
+    chapters = queue.list_survey_videos(video.survey_id)
+
+    cached = download_and_hash_video(
+        supabase_url=settings.supabase_url,
+        service_role_key=settings.supabase_service_role_key.get_secret_value(),
+        bucket=video.storage_bucket,
+        storage_path=video.storage_path,
+        video_id=str(video.id),
+        worker_id=settings.worker_id,
+        cache_dir=settings.worker_cache_dir,
+        expected_sha256=video.sha256,
+        cancel_check=is_aborted,
+    )
+    _check_aborted(is_aborted)
+
+    probe = probe_video(cached.path)
+    duration_s = float(probe.duration_seconds or video.duration_seconds or 1.0)
+    raw_video_start_utc = _resolve_video_start_utc(video, chapters)
+    gps_points, _gps_src, _ = _load_gps_points(
+        survey=survey,
+        video=video,
+        video_path=cached.path,
+        run_id=run_id,
+        settings=settings,
+    )
+    sync = assess_gps_sync(
+        gps_points,
+        raw_video_start_utc,
+        duration_s,
+        offset_seconds=survey.gps_time_offset_seconds,
+        chapter_offset_seconds=video.time_offset_seconds,
+        max_gap_seconds=settings.max_gps_gap_seconds,
+    )
+
+    cal_res: ChainageCalibrationResult | None = None
+    cal_row: dict[str, Any] | None = None
+    try:
+        _, cal_res, cal_row = _resolve_active_calibration(
+            queue=queue,
+            survey=survey,
+            gps_points=gps_points,
+            sync_effective_start=sync.effective_video_start_utc,
+            sync_assumed_start=sync.anchored_without_video_clock,
+            settings=settings,
+            run_id=run_id,
+            job_id=str(job["id"]),
+            log_warnings=False,
+        )
+    except CalibrationError as cal_exc:
+        raise ValueError(f"Error en mojones para video rotulado: {cal_exc}") from cal_exc
+
+    route_label = (
+        f"{survey.route_code} – {survey.route_name}".strip(" –")
+        if (survey.route_code or survey.route_name)
+        else "Ruta"
+    )
+    ass_content = generate_chainage_ass(
+        duration_seconds=duration_s,
+        route_label=route_label,
+        direction=survey.direction,
+        source_sha256=cached.sha256,
+        effective_video_start_utc=sync.effective_video_start_utc,
+        gps_time_offset_seconds=survey.gps_time_offset_seconds,
+        gps_points=gps_points,
+        calibration=cal_res,
+        km_from=survey.km_from,
+        km_to=survey.km_to,
+        sync_assumed_start=sync.anchored_without_video_clock,
+        max_gps_gap_seconds=settings.max_gps_gap_seconds,
+    )
+
+    out_path = Path(settings.worker_cache_dir) / f"deriv_{run_id}.mp4"
+    storage_path = f"{video.org_id}/{video.survey_id}/{run_id}/labeled_1080p.mp4"
+    service_key = settings.supabase_service_role_key.get_secret_value()
+
+    def _on_progress(pct: int) -> None:
+        try:
+            queue.renew_job_lease(
+                job["id"],
+                settings.worker_id,
+                lease_seconds=settings.lease_seconds,
+                progress_pct=pct,
+            )
+        except Exception:
+            pass
+
+    try:
+        rendered = render_labeled_video(
+            input_path=cached.path,
+            output_path=out_path,
+            ass_content=ass_content,
+            src_width=probe.width,
+            src_height=probe.height,
+            duration_seconds=duration_s,
+            crf=settings.video_label_crf,
+            preset=settings.video_label_preset,
+            max_width=settings.video_label_max_width,
+            is_aborted=is_aborted,
+            on_progress=_on_progress,
+        )
+        _check_aborted(is_aborted)
+
+        upload_derivative_video(
+            supabase_url=settings.supabase_url,
+            service_role_key=service_key,
+            storage_path=storage_path,
+            file_path=rendered.output_path,
+        )
+        queue.insert_video_derivative(
+            {
+                "org_id": video.org_id,
+                "survey_id": video.survey_id,
+                "run_id": run_id,
+                "source_video_id": video.id,
+                "source_sha256": cached.sha256,
+                "calibration_id": cal_row["id"] if cal_row else None,
+                "derivative_type": "labeled_1080p_h264",
+                "storage_bucket": "survey-derivatives",
+                "storage_path": storage_path,
+                "sha256": rendered.sha256,
+                "file_size_bytes": rendered.file_size_bytes,
+                "width": rendered.width,
+                "height": rendered.height,
+                "duration_seconds": round(rendered.duration_seconds, 3),
+                "crf": rendered.crf,
+                "encoding_ms": rendered.encoding_ms,
+                "metadata": {
+                    "route_label": route_label,
+                    "direction": survey.direction,
+                    "sync_assumed_start": sync.anchored_without_video_clock,
+                    "calibration_mode": cal_res.mode if cal_res else "gpx_fallback",
+                    "correction_factor": cal_res.correction_factor if cal_res else 1.0,
+                },
+            }
+        )
+    except InterruptedError as exc:
+        raise JobCancelledError(str(exc)) from exc
+    finally:
+        out_path.unlink(missing_ok=True)
+
+    total_remaining = queue.count_pending_jobs(run_id, job["id"])
+    next_status = "revision_pendiente" if total_remaining == 0 else "procesando"
+    queue.complete_job(
+        job["id"],
+        settings.worker_id,
+        next_jobs=[],
+        run_status=next_status,
+        event_message=(
+            f"Video rotulado 1080p H.264 generado en {rendered.encoding_ms / 1000.0:.1f} s "
+            f"({rendered.file_size_bytes / (1024 * 1024):.1f} MB, "
+            f"SHA-256 {rendered.sha256[:12]}…)."
+        ),
+    )
+    if total_remaining == 0:
+        cleanup_video_cache(
+            settings.worker_cache_dir,
+            sha256=video.sha256,
+            video_id=str(video.id),
+            run_id=run_id,
+            remove_local_frames=True,
+        )
+
+
 def handle_recalculate_chainage(
     job: dict[str, Any],
     queue: QueueClient,
@@ -1135,14 +1329,14 @@ def handle_recalculate_chainage(
         )
         return
 
-    gpx_file = download_and_cache_gps(
+    gpx_bytes, _ = download_and_cache_gps(
         supabase_url=settings.supabase_url,
         service_role_key=settings.supabase_service_role_key.get_secret_value(),
         storage_path=survey.external_gps_path,
         run_id=f"recalc-{run_id}",
         cache_dir=settings.worker_cache_dir,
     )
-    gps_points = parse_gpx(gpx_file.read_text(encoding="utf-8", errors="ignore"))
+    gps_points = parse_gpx(gpx_bytes.decode("utf-8", errors="ignore"))
     raw_video_start_utc = _resolve_video_start_utc(video, chapters)
     sync = assess_gps_sync(
         gps_points,
@@ -1235,6 +1429,8 @@ def dispatch_job(
         handle_extract_frames(job, queue, settings, is_aborted)
     elif job_type == "detect_defects":
         handle_detect_defects(job, queue, settings, is_aborted)
+    elif job_type == "render_labeled_video":
+        handle_render_labeled_video(job, queue, settings, is_aborted)
     elif job_type == "recalculate_chainage":
         handle_recalculate_chainage(job, queue, settings, is_aborted)
     else:

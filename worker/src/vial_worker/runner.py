@@ -119,6 +119,11 @@ class WorkerRunner:
         *,
         remove_local_frames: bool = False,
     ) -> None:
+        try:
+            if self.queue.count_pending_jobs(job["run_id"], job["id"]) > 0:
+                return
+        except Exception:
+            pass
         sha256: str | None = None
         try:
             video = self.queue.get_video_record(job["video_id"])

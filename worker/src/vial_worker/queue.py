@@ -877,19 +877,38 @@ class QueueClient:
                 row = cur.fetchone()
             return bool(row and row["status"] == "cancelado")
 
-    def count_pending_jobs(self, run_id: UUID | str, exclude_job_id: UUID | str) -> int:
+    def count_pending_jobs(
+        self,
+        run_id: UUID | str,
+        exclude_job_id: UUID | str,
+        *,
+        exclude_job_types: list[str] | None = None,
+    ) -> int:
         with self._connect() as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    select count(*)::int as pending
-                    from public.processing_jobs
-                    where run_id = %s::uuid
-                      and id <> %s::uuid
-                      and status in ('queued', 'running')
-                    """,
-                    (str(run_id), str(exclude_job_id)),
-                )
+                if exclude_job_types:
+                    cur.execute(
+                        """
+                        select count(*)::int as pending
+                        from public.processing_jobs
+                        where run_id = %s::uuid
+                          and id <> %s::uuid
+                          and status in ('queued', 'running')
+                          and not (job_type = any(%s))
+                        """,
+                        (str(run_id), str(exclude_job_id), exclude_job_types),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        select count(*)::int as pending
+                        from public.processing_jobs
+                        where run_id = %s::uuid
+                          and id <> %s::uuid
+                          and status in ('queued', 'running')
+                        """,
+                        (str(run_id), str(exclude_job_id)),
+                    )
                 row = cur.fetchone()
             return int(row["pending"]) if row else 0
 
