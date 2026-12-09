@@ -55,6 +55,8 @@ class SurveyRecord:
     route_id: UUID | None = None
     route_has_axis: bool = False
     off_route_threshold_m: float = 30.0
+    route_code: str = ""
+    route_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -254,7 +256,9 @@ class QueueClient:
                       s.gps_source, s.external_gps_path, s.gps_time_offset_seconds::float,
                       s.quality_config, s.route_id,
                       (r.axis_geom is not null) as route_has_axis,
-                      coalesce(r.off_route_threshold_m, 30.0)::float as off_route_threshold_m
+                      coalesce(r.off_route_threshold_m, 30.0)::float as off_route_threshold_m,
+                      coalesce(r.code, '') as route_code,
+                      coalesce(r.name, '') as route_name
                     from public.surveys s
                     join public.routes r on r.id = s.route_id
                     where s.id = %s::uuid
@@ -277,6 +281,8 @@ class QueueClient:
                 route_id=row["route_id"],
                 route_has_axis=bool(row["route_has_axis"]),
                 off_route_threshold_m=float(row["off_route_threshold_m"] or 30.0),
+                route_code=str(row.get("route_code") or ""),
+                route_name=str(row.get("route_name") or ""),
             )
 
     def project_point_on_route(
@@ -1086,3 +1092,233 @@ class QueueClient:
                     (json.dumps(summary, default=_json_default), str(run_id)),
                 )
             conn.commit()
+
+    def get_active_chainage_calibration(self, survey_id: UUID | str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select
+                      id, org_id, survey_id, video_id, version, direction, calibration_mode,
+                      correction_factor::float as correction_factor,
+                      gps_time_offset_seconds::float as gps_time_offset_seconds,
+                      suggested_offset_seconds::float as suggested_offset_seconds,
+                      sync_assumed_start,
+                      factor_tolerance::float as factor_tolerance,
+                      route_diff_threshold_m::float as route_diff_threshold_m,
+                      warnings, route_comparison
+                    from public.survey_chainage_calibrations
+                    where survey_id = %s::uuid and is_active = true
+                    limit 1
+                    """,
+                    (str(survey_id),),
+                )
+                cal = cur.fetchone()
+                if not cal:
+                    return None
+                cur.execute(
+                    """
+                    select
+                      id, slot, km::float as km, method,
+                      video_time_seconds::float as video_time_seconds,
+                      ahead_offset_meters::float as ahead_offset_meters,
+                      extensions.ST_Y(geom) as lat,
+                      extensions.ST_X(geom) as lon,
+                      track_distance_m::float as track_distance_m,
+                      snapshot_storage_path, snapshot_sha256
+                    from public.survey_reference_milestones
+                    where calibration_id = %s::uuid
+                    order by slot asc
+                    """,
+                    (str(cal["id"]),),
+                )
+                milestones = list(cur.fetchall())
+                cal["milestones"] = milestones
+                return cal
+
+    def update_calibration_analysis(
+        self,
+        calibration_id: UUID | str,
+        *,
+        correction_factor: float,
+        sync_assumed_start: bool,
+        suggested_offset_seconds: float | None,
+        warnings: list[str],
+        route_comparison: dict[str, Any] | None = None,
+    ) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    update public.survey_chainage_calibrations
+                    set
+                      correction_factor = %s,
+                      sync_assumed_start = %s,
+                      suggested_offset_seconds = %s,
+                      warnings = %s::jsonb,
+                      route_comparison = %s::jsonb
+                    where id = %s::uuid
+                    """,
+                    (
+                        float(correction_factor),
+                        bool(sync_assumed_start),
+                        suggested_offset_seconds,
+                        json.dumps(list(warnings), default=_json_default),
+                        json.dumps(route_comparison, default=_json_default)
+                        if route_comparison is not None
+                        else None,
+                        str(calibration_id),
+                    ),
+                )
+            conn.commit()
+
+    def list_frame_ids_by_index(
+        self,
+        run_id: UUID | str,
+        frame_indices: list[int],
+    ) -> dict[int, UUID]:
+        if not frame_indices:
+            return {}
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select id, frame_index
+                    from public.video_frames
+                    where run_id = %s::uuid
+                      and frame_index = any(%s)
+                    """,
+                    (str(run_id), [int(i) for i in frame_indices]),
+                )
+                return {int(r["frame_index"]): r["id"] for r in cur.fetchall()}
+
+    def list_run_frames_for_calibration(self, run_id: UUID | str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select
+                      id, org_id, survey_id, video_id, run_id,
+                      frame_index, timestamp_ms, survey_timestamp_ms,
+                      captured_at, chainage_km::float as chainage_km,
+                      position_confidence,
+                      extensions.ST_Y(geom) as lat,
+                      extensions.ST_X(geom) as lon
+                    from public.video_frames
+                    where run_id = %s::uuid
+                    order by frame_index asc
+                    """,
+                    (str(run_id),),
+                )
+                return list(cur.fetchall())
+
+    def insert_frame_chainage_versions(self, rows: list[dict[str, Any]]) -> int:
+        if not rows:
+            return 0
+        inserted = 0
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                for row in rows:
+                    cur.execute(
+                        """
+                        insert into public.frame_chainage_versions (
+                          org_id, calibration_id, frame_id,
+                          chainage_km, position_confidence, is_extrapolated
+                        )
+                        values (%s::uuid, %s::uuid, %s::uuid, %s, %s, %s)
+                        on conflict (calibration_id, frame_id) do nothing
+                        """,
+                        (
+                            str(row["org_id"]),
+                            str(row["calibration_id"]),
+                            str(row["frame_id"]),
+                            row["chainage_km"],
+                            row["position_confidence"],
+                            bool(row.get("is_extrapolated", False)),
+                        ),
+                    )
+                    inserted += cur.rowcount
+            conn.commit()
+        return inserted
+
+    def update_frame_chainages(self, rows: list[dict[str, Any]]) -> int:
+        if not rows:
+            return 0
+        updated = 0
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                for row in rows:
+                    cur.execute(
+                        """
+                        update public.video_frames
+                        set
+                          chainage_km = %s,
+                          position_confidence = %s
+                        where id = %s::uuid
+                        """,
+                        (
+                            row["chainage_km"],
+                            row["position_confidence"],
+                            str(row["frame_id"]),
+                        ),
+                    )
+                    updated += cur.rowcount
+            conn.commit()
+        return updated
+
+    def insert_video_derivative(self, row: dict[str, Any]) -> UUID:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    insert into public.video_derivatives (
+                      org_id, survey_id, run_id, source_video_id, source_sha256,
+                      calibration_id, derivative_type, storage_bucket, storage_path,
+                      sha256, file_size_bytes, width, height, duration_seconds,
+                      crf, encoding_ms, metadata
+                    )
+                    values (
+                      %s::uuid, %s::uuid, %s::uuid, %s::uuid, %s,
+                      %s::uuid, %s, %s, %s,
+                      %s, %s, %s, %s, %s,
+                      %s, %s, %s::jsonb
+                    )
+                    on conflict (run_id, derivative_type) do nothing
+                    returning id
+                    """,
+                    (
+                        str(row["org_id"]),
+                        str(row["survey_id"]),
+                        str(row["run_id"]),
+                        str(row["source_video_id"]),
+                        row["source_sha256"],
+                        str(row["calibration_id"]) if row.get("calibration_id") else None,
+                        row.get("derivative_type", "labeled_1080p_h264"),
+                        row.get("storage_bucket", "survey-derivatives"),
+                        row["storage_path"],
+                        row["sha256"],
+                        int(row["file_size_bytes"]),
+                        row.get("width"),
+                        row.get("height"),
+                        row.get("duration_seconds"),
+                        row.get("crf"),
+                        row.get("encoding_ms"),
+                        json.dumps(row.get("metadata") or {}, default=_json_default),
+                    ),
+                )
+                fetched = cur.fetchone()
+                if fetched is None:
+                    cur.execute(
+                        """
+                        select id from public.video_derivatives
+                        where run_id = %s::uuid and derivative_type = %s
+                        """,
+                        (
+                            str(row["run_id"]),
+                            row.get("derivative_type", "labeled_1080p_h264"),
+                        ),
+                    )
+                    fetched = cur.fetchone()
+            conn.commit()
+        assert fetched is not None
+        return fetched["id"]

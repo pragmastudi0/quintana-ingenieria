@@ -11,6 +11,15 @@ from typing import Any
 import cv2
 import numpy as np
 
+from vial_worker.chainage import (
+    CalibrationError,
+    ChainageCalibrationResult,
+    GpxTrackIndex,
+    MilestoneInput,
+    calibrate_chainage,
+    compare_with_route_milestones,
+    evaluate_chainage_at_timestamp,
+)
 from vial_worker.config import WorkerSettings
 from vial_worker.detector import load_detector
 from vial_worker.gps import (
@@ -117,6 +126,104 @@ def _resolve_quality_thresholds(
             1.0, max(0.0, _num("max_overexposed_ratio", settings.max_overexposed_ratio))
         ),
     }
+
+
+def _resolve_active_calibration(
+    *,
+    queue: QueueClient,
+    survey: SurveyRecord,
+    gps_points: list[GpsPoint],
+    sync_effective_start: datetime | None,
+    sync_assumed_start: bool,
+    settings: WorkerSettings,
+    run_id: str | None = None,
+    job_id: str | None = None,
+    log_warnings: bool = False,
+) -> tuple[GpxTrackIndex | None, ChainageCalibrationResult | None, dict[str, Any] | None]:
+    """Resuelve GPX track index + calibración activa de mojones de referencia si existe."""
+    if len(gps_points) < 2:
+        return None, None, None
+    cal_row = queue.get_active_chainage_calibration(survey.id)
+    if not cal_row or not cal_row.get("milestones"):
+        return GpxTrackIndex(gps_points), None, None
+
+    gpx_index = GpxTrackIndex(gps_points)
+    inputs: list[MilestoneInput] = []
+    for m in cal_row["milestones"]:
+        inputs.append(
+            MilestoneInput(
+                slot=m["slot"],
+                km=float(m["km"]),
+                method=m["method"],
+                video_time_seconds=(
+                    float(m["video_time_seconds"])
+                    if m.get("video_time_seconds") is not None
+                    else None
+                ),
+                ahead_offset_meters=float(m.get("ahead_offset_meters") or 0.0),
+                lat=float(m["lat"]) if m.get("lat") is not None else None,
+                lon=float(m["lon"]) if m.get("lon") is not None else None,
+            )
+        )
+
+    tol = float(cal_row.get("factor_tolerance") or settings.chainage_factor_tolerance)
+    cal_res = calibrate_chainage(
+        gpx_index,
+        inputs,
+        direction=cal_row["direction"],
+        effective_video_start_utc=sync_effective_start,
+        gps_time_offset_seconds=float(survey.gps_time_offset_seconds),
+        sync_assumed_start=sync_assumed_start,
+        max_gps_gap_seconds=settings.max_gps_gap_seconds,
+        factor_tolerance=tol,
+    )
+
+    warnings = list(cal_res.warnings)
+    route_cmp: dict[str, Any] | None = None
+    if survey.route_has_axis and survey.route_id is not None:
+        ref_samples: list[tuple[float, float, float]] = []
+        for rm in cal_res.milestones:
+            km_ref, _, _ = cal_res.evaluate_at_distance(rm.track_distance_m)
+            ref_samples.append((km_ref, rm.lat, rm.lon))
+        route_thresh = float(
+            cal_row.get("route_diff_threshold_m") or settings.route_milestone_diff_threshold_m
+        )
+        route_cmp = compare_with_route_milestones(
+            ref_samples,
+            lambda lon_v, lat_v: queue.project_point_on_route(
+                survey.route_id, lon=lon_v, lat=lat_v  # type: ignore[arg-type]
+            ).chainage_km,
+            threshold_m=route_thresh,
+        )
+        if route_cmp and route_cmp.get("warning"):
+            warnings.append(str(route_cmp["warning"]))
+
+    if log_warnings:
+        queue.update_calibration_analysis(
+            cal_row["id"],
+            correction_factor=cal_res.correction_factor,
+            sync_assumed_start=sync_assumed_start,
+            suggested_offset_seconds=cal_res.suggested_offset_seconds,
+            warnings=warnings,
+            route_comparison=route_cmp,
+        )
+        if run_id and job_id and warnings:
+            queue.log_event(
+                org_id=str(survey.org_id),
+                run_id=run_id,
+                job_id=job_id,
+                from_status="procesando",
+                to_status="procesando",
+                message=" · ".join(warnings),
+                metadata={
+                    "calibration_id": str(cal_row["id"]),
+                    "calibration_version": int(cal_row["version"]),
+                    "correction_factor": cal_res.correction_factor,
+                    "suggested_offset_seconds": cal_res.suggested_offset_seconds,
+                },
+            )
+
+    return gpx_index, cal_res, cal_row
 
 
 def _load_gps_points(
@@ -339,6 +446,24 @@ def handle_extract_frames(
                 gps_source=gps_source_used,
             )
 
+    gpx_index: GpxTrackIndex | None = None
+    cal_res: ChainageCalibrationResult | None = None
+    cal_row: dict[str, Any] | None = None
+    try:
+        gpx_index, cal_res, cal_row = _resolve_active_calibration(
+            queue=queue,
+            survey=survey,
+            gps_points=gps_points,
+            sync_effective_start=sync.effective_video_start_utc,
+            sync_assumed_start=sync.anchored_without_video_clock,
+            settings=settings,
+            run_id=run_id,
+            job_id=str(job["id"]),
+            log_warnings=(seg_idx == 0),
+        )
+    except CalibrationError as cal_exc:
+        raise ValueError(f"Error en mojones de referencia: {cal_exc}") from cal_exc
+
     pts_list = probe_video_frame_timestamps(cached.path, seg_start, seg_end)
     _check_aborted(is_aborted)
 
@@ -507,7 +632,41 @@ def handle_extract_frames(
             is_off_route = False
             detected_direction: str | None = None
 
+            is_extrapolated_ref = False
             if (
+                cal_res is not None
+                and gpx_index is not None
+                and cand.pos is not None
+                and cand.captured_at is not None
+            ):
+                ref_eval = evaluate_chainage_at_timestamp(
+                    gpx_index,
+                    cal_res,
+                    cand.captured_at,
+                    max_gps_gap_seconds=settings.max_gps_gap_seconds,
+                )
+                chainage_km = ref_eval.chainage_km
+                pos_conf = ref_eval.position_confidence
+                is_extrapolated_ref = ref_eval.is_extrapolated
+                if survey.route_has_axis and survey.route_id is not None:
+                    max_dist_m = float(
+                        survey.quality_config.get("off_route_threshold_m")
+                        or survey.off_route_threshold_m
+                        or settings.off_route_threshold_m
+                    )
+                    lrs = queue.project_point_on_route(
+                        survey.route_id,
+                        lon=cand.pos.lon,
+                        lat=cand.pos.lat,
+                        heading_deg=cand.pos.heading_deg,
+                        max_distance_m=max_dist_m,
+                    )
+                    axis_distance_m = lrs.axis_distance_m
+                    is_off_route = lrs.is_off_route
+                    detected_direction = lrs.detected_direction
+                    if is_off_route:
+                        off_route_frames += 1
+            elif (
                 cand.pos is not None
                 and survey.route_has_axis
                 and survey.route_id is not None
@@ -576,12 +735,30 @@ def handle_extract_frames(
                     "blur_score": round(quality.blur_score, 4),
                     "brightness_mean": round(quality.brightness_mean, 4),
                     "captured_at": cand.captured_at,
+                    "_is_extrapolated_ref": is_extrapolated_ref,
                 }
             )
     finally:
         shutil.rmtree(temp_extract_dir, ignore_errors=True)
 
     inserted = queue.insert_video_frames(accepted_rows)
+    if cal_row is not None and accepted_rows:
+        id_map = queue.list_frame_ids_by_index(
+            run_id, [int(r["frame_index"]) for r in accepted_rows]
+        )
+        ver_rows = [
+            {
+                "org_id": r["org_id"],
+                "calibration_id": cal_row["id"],
+                "frame_id": id_map[int(r["frame_index"])],
+                "chainage_km": r["chainage_km"],
+                "position_confidence": r["position_confidence"],
+                "is_extrapolated": bool(r.get("_is_extrapolated_ref", False)),
+            }
+            for r in accepted_rows
+            if int(r["frame_index"]) in id_map
+        ]
+        queue.insert_frame_chainage_versions(ver_rows)
     segment_stats = {
         "extracted": inserted,
         "discarded_blur": discarded_blur,
@@ -935,6 +1112,116 @@ def handle_detect_defects(
         )
 
 
+def handle_recalculate_chainage(
+    job: dict[str, Any],
+    queue: QueueClient,
+    settings: WorkerSettings,
+    is_aborted: Callable[[], bool],
+) -> None:
+    """Recalcula progresivas en frame_chainage_versions cuando cambia la calibración."""
+    _check_aborted(is_aborted)
+    run_id = str(job["run_id"])
+    run = queue.get_run_record(run_id)
+    video = queue.get_video_record(job["video_id"])
+    survey = queue.get_survey_record(video.survey_id)
+    chapters = queue.list_survey_videos(video.survey_id)
+    if not survey.external_gps_path:
+        queue.complete_job(
+            job["id"],
+            settings.worker_id,
+            next_jobs=[],
+            run_status=run.status,
+            event_message="Sin GPX externo para recalcular progresivas.",
+        )
+        return
+
+    gpx_file = download_and_cache_gps(
+        supabase_url=settings.supabase_url,
+        service_role_key=settings.supabase_service_role_key.get_secret_value(),
+        storage_path=survey.external_gps_path,
+        run_id=f"recalc-{run_id}",
+        cache_dir=settings.worker_cache_dir,
+    )
+    gps_points = parse_gpx(gpx_file.read_text(encoding="utf-8", errors="ignore"))
+    raw_video_start_utc = _resolve_video_start_utc(video, chapters)
+    sync = assess_gps_sync(
+        gps_points,
+        raw_video_start_utc,
+        float(video.duration_seconds or 0.0),
+        offset_seconds=survey.gps_time_offset_seconds,
+        chapter_offset_seconds=video.time_offset_seconds,
+        max_gap_seconds=settings.max_gps_gap_seconds,
+    )
+    gpx_index, cal_res, cal_row = _resolve_active_calibration(
+        queue=queue,
+        survey=survey,
+        gps_points=gps_points,
+        sync_effective_start=sync.effective_video_start_utc,
+        sync_assumed_start=sync.anchored_without_video_clock,
+        settings=settings,
+        run_id=run_id,
+        job_id=str(job["id"]),
+        log_warnings=True,
+    )
+    if cal_res is None or cal_row is None or gpx_index is None:
+        queue.complete_job(
+            job["id"],
+            settings.worker_id,
+            next_jobs=[],
+            run_status=run.status,
+            event_message="No hay calibración activa aplicable para recálculo.",
+        )
+        return
+
+    frames = queue.list_run_frames_for_calibration(run_id)
+    ver_rows: list[dict[str, Any]] = []
+    frame_updates: list[dict[str, Any]] = []
+    for f in frames:
+        _check_aborted(is_aborted)
+        ts_sec = float(f["timestamp_ms"]) / 1000.0
+        t_utc = (
+            sync.effective_video_start_utc
+            + timedelta(seconds=ts_sec + survey.gps_time_offset_seconds)
+            if sync.effective_video_start_utc is not None
+            else f.get("captured_at")
+        )
+        if t_utc is None:
+            continue
+        ev = evaluate_chainage_at_timestamp(
+            gpx_index, cal_res, t_utc, max_gps_gap_seconds=settings.max_gps_gap_seconds
+        )
+        ver_rows.append(
+            {
+                "org_id": f["org_id"],
+                "calibration_id": cal_row["id"],
+                "frame_id": f["id"],
+                "chainage_km": ev.chainage_km,
+                "position_confidence": ev.position_confidence,
+                "is_extrapolated": ev.is_extrapolated,
+            }
+        )
+        frame_updates.append(
+            {
+                "frame_id": f["id"],
+                "chainage_km": ev.chainage_km,
+                "position_confidence": ev.position_confidence,
+            }
+        )
+
+    queue.insert_frame_chainage_versions(ver_rows)
+    queue.update_frame_chainages(frame_updates)
+    queue.complete_job(
+        job["id"],
+        settings.worker_id,
+        next_jobs=[],
+        run_status=run.status,
+        event_message=(
+            f"Progresivas recalculadas (versión v{cal_row['version']}, "
+            f"{len(ver_rows)} fotograma(s), f={cal_res.correction_factor:.4f})."
+        ),
+    )
+
+
 def dispatch_job(
     job: dict[str, Any],
     queue: QueueClient,
@@ -948,5 +1235,7 @@ def dispatch_job(
         handle_extract_frames(job, queue, settings, is_aborted)
     elif job_type == "detect_defects":
         handle_detect_defects(job, queue, settings, is_aborted)
+    elif job_type == "recalculate_chainage":
+        handle_recalculate_chainage(job, queue, settings, is_aborted)
     else:
         raise ValueError(f"Tipo de trabajo desconocido: {job_type}")

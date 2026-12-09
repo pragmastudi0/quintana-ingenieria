@@ -59,3 +59,10 @@ class WorkerSettings(BaseSettings):
     paint_white_max_sat: int = Field(default=62, ge=10, le=200)
     paint_yellow_min_b: int = Field(default=146, ge=128, le=220)
     paint_yellow_min_sat: int = Field(default=72, ge=15, le=200)
+
+    # Mojones de referencia y video rotulado derivado
+    chainage_factor_tolerance: float = Field(default=0.05, gt=0.0, lt=0.5)
+    route_milestone_diff_threshold_m: float = Field(default=50.0, gt=0.0)
+    video_label_crf: int = Field(default=22, ge=14, le=35)
+    video_label_preset: str = "veryfast"
+    video_label_max_width: int = Field(default=1920, ge=640, le=3840)
