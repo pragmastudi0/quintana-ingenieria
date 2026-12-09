@@ -18,6 +18,7 @@
 | **2.1** | Rutas, ejes y progresivas calibradas (GeoJSON/KML/GPX, mojones CSV, `ST_LineLocatePoint`, umbral 30 m) | Completado | 125 pgTAP (`05_routes_and_lrs.test.sql`), 35 worker pytest, 24 Vitest, Docker LRS E2E (`30/30` frames y `8/8` obs en confianza `B` y sentido `ascendente`) |
 | **2.2** | Demarcación: trabajos y garantías (`marking_works`, `survey_marking_works`, triggers, panel 90 días) | Completado | 135 pgTAP (`06_marking_works_and_warranties.test.sql`), 35 pytest, 26 Vitest, E2E SQL de vinculación automática y filtro de vigencia |
 | **2.3** | Segmentación de pintura (`PaintSegmenter`, `Mock`/`ONNX`, máscaras `zlib`, tramos de 100 m) | Completado | 141 pgTAP (`07_paint_segmentation.test.sql`), 38 pytest (`test_paint_segmenter.py`), 26 Vitest, Docker E2E (`50` filas en `frame_paint_metrics` y agregados en `paint_segment_aggregates` por 100 m, rotulados simulados) |
+| **2.4** | Línea de tiempo y antes/después (perfil lineal 100 m × fechas, deslizador, cruce soporte↔pintura) | Completado | 149 pgTAP (`08_timeline.test.sql`), 38 pytest, 28 Vitest (`timeline.test.ts`), E2E SQL de 3 fechas (`get_route_timeline_data` + `find_nearest_frame_for_chainage`) |
 
 ## Decisiones tomadas
 

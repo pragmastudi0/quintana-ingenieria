@@ -80,6 +80,7 @@ Migraciones en [supabase/migrations/](../supabase/migrations/):
 - Hito 2.1 (`route_milestones`, `project_point_on_route` LRS con mojones B/C y detección de sentido/fuera de ruta): [20261209040000_hito_2_1_routes_milestones_lrs.sql](../supabase/migrations/20261209040000_hito_2_1_routes_milestones_lrs.sql)
 - Hito 2.2 (`marking_works`, `survey_marking_works`, triggers de vinculación automática y vista `marking_works_status_view`): [20261209050000_hito_2_2_marking_works_and_warranties.sql](../supabase/migrations/20261209050000_hito_2_2_marking_works_and_warranties.sql)
 - Hito 2.3 (`frame_paint_metrics` con máscaras comprimidas zlib, `paint_segment_aggregates` por tramos de 100 m): [20261209060000_hito_2_3_paint_segmentation.sql](../supabase/migrations/20261209060000_hito_2_3_paint_segmentation.sql)
+- Hito 2.4 (`get_route_timeline_data`, `find_nearest_frame_for_chainage`, perfil lineal y comparador antes/después): [20261209070000_hito_2_4_timeline_and_comparison.sql](../supabase/migrations/20261209070000_hito_2_4_timeline_and_comparison.sql)
 
 Tablas principales:
 
