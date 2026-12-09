@@ -1,0 +1,71 @@
+# Arquitectura — Plataforma de Inspección y Trazabilidad Vial
+
+Este documento describe la arquitectura vigente del proyecto. Se mantiene actualizado al cierre de cada hito.
+
+## 1. Estructura de monorepo
+
+```text
+/
+├── web/          # Aplicación web Next.js (App Router + React + TypeScript + Tailwind + PWA)
+├── worker/       # Worker independiente en Python dentro de Docker (FFmpeg, OpenCV, ONNX Runtime)
+├── supabase/     # Configuración Supabase CLI, migraciones PostGIS + RLS y seeds
+├── docs/         # Documentación viva (ARQUITECTURA.md, PROGRESO.md, informes)
+└── .github/      # CI/CD (lint, typecheck, tests y build)
+```
+
+## 2. Stack tecnológico y límites por componente
+
+- **Frontend (`/web`):** Next.js (App Router) + React + TypeScript, desplegado en **Vercel**, con **PWA** desde el inicio (`manifest.webmanifest` + Service Worker).
+  - *Restricción de Vercel:* límite de cuerpo de request de 4,5 MB. El video **nunca** pasa por Vercel: el navegador lo sube directo a Supabase Storage mediante protocolo reanudable **TUS**.
+- **Datos, Auth y Storage (`/supabase`):** Supabase en región **São Paulo (`sa-east-1`)** para minimizar latencia de carga de videos pesados desde Córdoba.
+  - PostgreSQL + **PostGIS** (`EPSG:4326`), migraciones versionadas con Supabase CLI.
+  - Autenticación por email/contraseña (Supabase Auth).
+  - **Row Level Security (RLS)** habilitada en todas las tablas de negocio, aisladas por `org_id`.
+- **Procesamiento pesado (`/worker`):** Python 3.12 en Docker (`FFmpeg`, `OpenCV`, `ONNX Runtime`).
+  - Corre inicialmente en **CPU local**.
+  - GPU bajo demanda elegida: **Modal (NVIDIA L4)**, que se activará recién cuando el detector real esté listo.
+  - Usa `SUPABASE_SERVICE_ROLE_KEY` (nunca llega al navegador).
+- **Mapas:** **MapLibre GL JS** con mapa base vectorial **OpenFreeMap** (uso comercial permitido y gratuito para Etapa 1). En etapas posteriores puede cambiarse por **Protomaps (PMTiles)** o capa satelital comercial cambiando la URL de estilo.
+
+## 3. Reglas no negociables de producto e integridad
+
+1. **IA propone, profesional valida:** Toda detección automática se guarda en `observations` (inmutable, solo inserción). La validación humana se guarda en tabla aparte (`observation_validations`, también append-only) con autor, fecha, decisión, clase/severidad corregida y nota técnica. La vista `observations_with_status` expone «Detectado por IA» o la última validación.
+2. **Originales inmutables:** El worker calcula y registra el `sha256` de cada archivo en `survey_videos`. Triggers SQL impiden borrar o alterar originales o sus hashes; ningún proceso automático borra o modifica videos originales.
+3. **Trazabilidad completa:** Cada observación referencia `video_id`, `frame_id`, `observed_at`, `model_name`, `model_version`, `confidence`, posición (`geom`) y estado de validación.
+4. **Límites técnicos explícitos en la interfaz:** No se mide profundidad de baches, IRI ni retrorreflexión (EN 1436). El estado de la demarcación es un índice visual de desgaste.
+5. **Aviso de piloto:** Mientras el modelo no esté validado con rutas argentinas, la UI muestra de forma visible *«Modelo en prueba – resultados no validados»*.
+
+## 4. Ajustes específicos de Etapa 1
+
+- **A. Grabaciones divididas (capítulos GoPro) y GPS externo:**
+  - `survey_videos` incluye `chapter_index`, `recording_group_id` y `time_offset_seconds` para unir archivos continuos (ej. `GX01xxxx`, `GX02xxxx`…) en un único relevamiento, conservando el `sha256` propio de cada archivo.
+  - `surveys` soporta `gps_source` (`gpmf` | `gpx` | `nmea` | `none`), `external_gps_path` y `track_geom` unificado (cubre cámaras sin GPS como GoPro HERO12 Black + GPX grabado en teléfono).
+- **B. Aislamiento del `MockDetector`:**
+  - Toda corrida del detector simulado usa `model_name = 'mock'`, que marca `is_simulated = true` y `license_status = 'simulated'`.
+  - La interfaz muestra «Resultado simulado – no es una detección real» y nunca mezcla resultados simulados con reales en el mapa ni en la bandeja de validación.
+- **C. Licencias y estrategia inicial de modelos (Hito 1.4):**
+  - Prohibido Ultralytics YOLO o librerías AGPL / no comerciales sin aprobación expresa.
+  - Opción preferida: **RF-DETR (Apache 2.0)** exportado a ONNX.
+  - Dado que los pesos públicos genéricos de RF-DETR no detectan deterioros viales, la Etapa 1 entrenará RF-DETR sobre **RDD2022 (CC BY-SA 4.0)** exclusivamente para evaluación interna (`license_status = 'internal_review'`, rotulado en UI como «interno – licencia en revisión», sin redistribuir pesos) mientras se resuelve la consulta legal.
+  - Como RDD2022 casi no contiene anotaciones de **parches**, la clase `parche` queda excluida del primer modelo automático, pero existe en `indicator_classes` para reclasificación manual durante la validación y armado de dataset propio de Córdoba mediante exportación de fotogramas.
+- **D. Egreso de datos en Supabase Pro y caché local:**
+  - Un video 4K de ~10 min pesa ~4,5 GB. Si el worker lo descarga una sola vez por corrida y la galería muestra fotogramas JPEG livianos (~0,3–1 MB c/u), una corrida completa consume ~5–7 GB de salida (~2–3 % de la cuota mensual de 250 GB de Supabase Pro, es decir ~35–50 corridas/mes incluidas; excedente USD 0,09/GB).
+  - El worker cachea el video localmente en `WORKER_CACHE_DIR` verificando su `sha256` para evitar descargas repetidas ante reintentos o pasos encadenados.
+- **E. Progresivas estimadas:**
+  - En Etapa 1 (sin ejes oficiales DNV/Vialidad ni calibración por mojones), toda progresiva calculada lleva `chainage_is_estimated = true` y `position_confidence` en `B`, `C` o `none` (nunca `A`).
+
+## 5. Esquema de base de datos (PostgreSQL + PostGIS)
+
+Migración inicial en [20261208213000_initial_schema.sql](../supabase/migrations/20261208213000_initial_schema.sql):
+
+- `organizations`, `organization_members` (aislamiento multi-tenant y roles; helper `public.user_org_ids()`).
+- `routes` (catálogo de rutas y futura geometría `axis_geom`).
+- `surveys` (relevamiento: ruta, progresiva desde/hasta, sentido, fecha, cámara, fuente GPS y track unificado).
+- `survey_videos` (archivos por capítulo con `sha256` inmutable, metadatos `ffprobe` y `track_geom`).
+- `indicator_classes` (catálogo extensible de indicadores: fisuras, baches, parches, demarcación).
+- `processing_runs` (corrida por versión de pipeline/modelo, idempotencia, `is_simulated`, `license_status`, métricas de tiempo y conteos).
+- `processing_jobs` (cola transaccional en PostgreSQL con `FOR UPDATE SKIP LOCKED`, *lease* y backoff exponencial hasta 3 intentos).
+- `processing_events` (historial append-only de transiciones de estado).
+- `video_frames` (fotogramas muestreados cada 3 m o 1 s, calidad, `geom Point(4326)` y progresiva estimada).
+- `observations` (detecciones inmutables de IA vinculadas a video, fotograma, modelo y versión).
+- `observation_validations` (decisiones profesionales append-only) + vista `observations_with_status` (`security_invoker = true`).
