@@ -917,3 +917,172 @@ class QueueClient:
                     ),
                 )
             conn.commit()
+
+    def insert_frame_paint_metrics(self, rows: list[dict[str, Any]]) -> int:
+        if not rows:
+            return 0
+        inserted = 0
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                for row in rows:
+                    cur.execute(
+                        """
+                        insert into public.frame_paint_metrics (
+                          org_id, survey_id, video_id, run_id, frame_id,
+                          mask_width, mask_height, mask_zlib, mask_sha256,
+                          edge_line_continuity_pct, center_line_continuity_pct,
+                          other_marking_continuity_pct, estimation_note,
+                          is_simulated, model_name, model_version, license_status
+                        )
+                        values (
+                          %s::uuid, %s::uuid, %s::uuid, %s::uuid, %s::uuid,
+                          %s, %s, %s, %s,
+                          %s, %s,
+                          %s, %s,
+                          %s, %s, %s, %s
+                        )
+                        on conflict (run_id, frame_id) do nothing
+                        """,
+                        (
+                            str(row["org_id"]),
+                            str(row["survey_id"]),
+                            str(row["video_id"]),
+                            str(row["run_id"]),
+                            str(row["frame_id"]),
+                            int(row["mask_width"]),
+                            int(row["mask_height"]),
+                            row["mask_zlib"],
+                            row["mask_sha256"],
+                            float(row["edge_line_continuity_pct"]),
+                            float(row["center_line_continuity_pct"]),
+                            float(row["other_marking_continuity_pct"]),
+                            row["estimation_note"],
+                            bool(row["is_simulated"]),
+                            row["model_name"],
+                            row["model_version"],
+                            row["license_status"],
+                        ),
+                    )
+                    inserted += cur.rowcount
+            conn.commit()
+        return inserted
+
+    def list_run_paint_metrics_with_chainage(self, run_id: UUID | str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select
+                      fpm.frame_id,
+                      fpm.edge_line_continuity_pct::float as edge_line_continuity_pct,
+                      fpm.center_line_continuity_pct::float as center_line_continuity_pct,
+                      fpm.other_marking_continuity_pct::float as other_marking_continuity_pct,
+                      fpm.is_simulated,
+                      fpm.model_name,
+                      fpm.model_version,
+                      vf.chainage_km::float as chainage_km,
+                      vf.is_off_route
+                    from public.frame_paint_metrics fpm
+                    join public.video_frames vf on vf.id = fpm.frame_id
+                    where fpm.run_id = %s::uuid
+                    order by vf.timestamp_ms asc
+                    """,
+                    (str(run_id),),
+                )
+                return list(cur.fetchall())
+
+    def upsert_paint_segment_aggregates(self, rows: list[dict[str, Any]]) -> int:
+        if not rows:
+            return 0
+        count = 0
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                for row in rows:
+                    cur.execute(
+                        """
+                        insert into public.paint_segment_aggregates (
+                          org_id, survey_id, route_id, run_id, direction,
+                          segment_km_start, segment_km_end, segment_length_m,
+                          marking_type, avg_visible_continuity_pct, frames_count,
+                          is_simulated, model_name, model_version
+                        )
+                        values (
+                          %s::uuid, %s::uuid, %s::uuid, %s::uuid, %s,
+                          %s, %s, %s,
+                          %s, %s, %s,
+                          %s, %s, %s
+                        )
+                        on conflict (run_id, segment_km_start, marking_type) do update
+                        set
+                          avg_visible_continuity_pct = excluded.avg_visible_continuity_pct,
+                          frames_count = excluded.frames_count,
+                          segment_km_end = excluded.segment_km_end,
+                          segment_length_m = excluded.segment_length_m,
+                          is_simulated = excluded.is_simulated,
+                          model_name = excluded.model_name,
+                          model_version = excluded.model_version
+                        """,
+                        (
+                            str(row["org_id"]),
+                            str(row["survey_id"]),
+                            str(row["route_id"]),
+                            str(row["run_id"]),
+                            row["direction"],
+                            float(row["segment_km_start"]),
+                            float(row["segment_km_end"]),
+                            int(row["segment_length_m"]),
+                            row["marking_type"],
+                            float(row["avg_visible_continuity_pct"]),
+                            int(row["frames_count"]),
+                            bool(row["is_simulated"]),
+                            row["model_name"],
+                            row["model_version"],
+                        ),
+                    )
+                    count += 1
+            conn.commit()
+        return count
+
+    def update_run_paint_summary(
+        self,
+        run_id: UUID | str,
+        *,
+        paint_model_name: str,
+        paint_model_version: str,
+        paint_is_simulated: bool,
+        paint_segments_count: int,
+        paint_notice: str | None,
+    ) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select quality_summary
+                    from public.processing_runs
+                    where id = %s::uuid
+                    for update
+                    """,
+                    (str(run_id),),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return
+                summary = dict(row["quality_summary"] or {})
+                summary.update(
+                    {
+                        "paint_model_name": paint_model_name,
+                        "paint_model_version": paint_model_version,
+                        "paint_is_simulated": paint_is_simulated,
+                        "paint_segments_count": paint_segments_count,
+                        "paint_notice": paint_notice,
+                    }
+                )
+                cur.execute(
+                    """
+                    update public.processing_runs
+                    set quality_summary = %s::jsonb
+                    where id = %s::uuid
+                    """,
+                    (json.dumps(summary, default=_json_default), str(run_id)),
+                )
+            conn.commit()

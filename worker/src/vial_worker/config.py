@@ -46,3 +46,8 @@ class WorkerSettings(BaseSettings):
 
     # Referencia lineal y fuera de ruta (Hito 2.1)
     off_route_threshold_m: float = Field(default=30.0, gt=0.0)
+
+    # Segmentación de pintura (Hito 2.3)
+    model_path_paint: str | None = None
+    model_metadata_path_paint: str | None = None
+    paint_segment_length_m: int = Field(default=100, ge=10, le=1000)

@@ -37,6 +37,7 @@ from vial_worker.media import (
     probe_video,
     probe_video_frame_timestamps,
 )
+from vial_worker.paint_segmenter import aggregate_paint_segments, load_paint_segmenter
 from vial_worker.quality import (
     downsample_gray_for_motion,
     evaluate_frame_quality,
@@ -665,6 +666,13 @@ def handle_detect_defects(
         requested_model_version=run.model_version,
     )
     det_meta = detector.metadata
+    paint_segmenter = load_paint_segmenter(
+        settings,
+        requested_model_name=run.model_name,
+        requested_model_version=run.model_version,
+    )
+    paint_meta = paint_segmenter.metadata
+    survey = queue.get_survey_record(video.survey_id)
 
     if seg_idx == 0 and det_meta.fallback_reason:
         queue.log_event(
@@ -677,8 +685,20 @@ def handle_detect_defects(
             metadata={"detector_mode": "mock", "fallback": True},
         )
 
+    if seg_idx == 0 and paint_meta.fallback_reason:
+        queue.log_event(
+            org_id=job["org_id"],
+            run_id=run_id,
+            job_id=job["id"],
+            from_status="procesando",
+            to_status="procesando",
+            message=paint_meta.fallback_reason,
+            metadata={"paint_segmenter_mode": "mock", "fallback": True},
+        )
+
     segment_frames = queue.list_run_frames_for_segment(run_id, start_ms, end_ms)
     frame_inputs: list[FrameDetectionInput] = []
+    paint_rows: list[dict[str, Any]] = []
     frame_lrs_by_id: dict[str, tuple[float | None, bool, str | None]] = {}
     t_det_start = time.monotonic()
 
@@ -703,6 +723,30 @@ def handle_detect_defects(
             row.get("detected_direction"),
         )
         detections = detector.detect(bgr, frame_key=frame_key)
+        paint_res = paint_segmenter.segment(
+            bgr, frame_key=f"{video.id}:{row['frame_index']}:{seq_idx}"
+        )
+        paint_rows.append(
+            {
+                "org_id": video.org_id,
+                "survey_id": video.survey_id,
+                "video_id": video.id,
+                "run_id": run_id,
+                "frame_id": row["id"],
+                "mask_width": paint_res.mask_width,
+                "mask_height": paint_res.mask_height,
+                "mask_zlib": paint_res.mask_zlib,
+                "mask_sha256": paint_res.mask_sha256,
+                "edge_line_continuity_pct": paint_res.edge_line_continuity_pct,
+                "center_line_continuity_pct": paint_res.center_line_continuity_pct,
+                "other_marking_continuity_pct": paint_res.other_marking_continuity_pct,
+                "estimation_note": paint_res.estimation_note,
+                "is_simulated": paint_meta.is_simulated,
+                "model_name": paint_meta.model_name,
+                "model_version": paint_meta.model_version,
+                "license_status": paint_meta.license_status,
+            }
+        )
         frame_inputs.append(
             FrameDetectionInput(
                 frame_id=row["id"],
@@ -805,6 +849,7 @@ def handle_detect_defects(
         )
 
     inserted_obs = queue.insert_observations(obs_rows)
+    queue.insert_frame_paint_metrics(paint_rows)
     elapsed_ms = max(1, int(round((time.monotonic() - t_det_start) * 1000)))
     total_obs_count = queue.update_run_detection_metrics(
         run_id,
@@ -819,6 +864,35 @@ def handle_detect_defects(
 
     remaining = queue.count_pending_jobs(run_id, job["id"])
     if remaining == 0:
+        paint_seg_count = 0
+        if survey.route_id is not None:
+            metric_rows = queue.list_run_paint_metrics_with_chainage(run_id)
+            agg_rows = aggregate_paint_segments(
+                metric_rows, segment_length_m=settings.paint_segment_length_m
+            )
+            agg_payload = [
+                {
+                    "org_id": video.org_id,
+                    "survey_id": video.survey_id,
+                    "route_id": survey.route_id,
+                    "run_id": run_id,
+                    "direction": survey.direction,
+                    "is_simulated": paint_meta.is_simulated,
+                    "model_name": paint_meta.model_name,
+                    "model_version": paint_meta.model_version,
+                    **item,
+                }
+                for item in agg_rows
+            ]
+            paint_seg_count = queue.upsert_paint_segment_aggregates(agg_payload)
+        queue.update_run_paint_summary(
+            run_id,
+            paint_model_name=paint_meta.model_name,
+            paint_model_version=paint_meta.model_version,
+            paint_is_simulated=paint_meta.is_simulated,
+            paint_segments_count=paint_seg_count,
+            paint_notice=paint_meta.fallback_reason,
+        )
         queue.log_event(
             org_id=job["org_id"],
             run_id=run_id,
