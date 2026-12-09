@@ -55,9 +55,12 @@ Este documento describe la arquitectura vigente del proyecto. Se mantiene actual
   - Como RDD2022 casi no contiene anotaciones de **parches**, la clase `parche` queda excluida del primer modelo automático, pero existe en `indicator_classes` para reclasificación manual durante la validación y armado de dataset propio de Córdoba mediante exportación de fotogramas.
 - **D. Egreso de datos en Supabase Pro y caché local:**
   - Un video 4K de ~10 min pesa ~4,5 GB. Si el worker lo descarga una sola vez por corrida y la galería muestra fotogramas JPEG livianos (~0,3–1 MB c/u), una corrida completa consume ~5–7 GB de salida (~2–3 % de la cuota mensual de 250 GB de Supabase Pro, es decir ~35–50 corridas/mes incluidas; excedente USD 0,09/GB).
-  - El worker cachea el video localmente en `WORKER_CACHE_DIR` verificando su `sha256` para evitar descargas repetidas ante reintentos o pasos encadenados.
+  - El worker descarga por streaming (sin cargar el archivo completo en memoria), calcula el `sha256` al vuelo y cachea el archivo en `WORKER_CACHE_DIR/{sha256}.video` para que los pasos sucesivos por tramo no vuelvan a descargarlo. Al finalizar la corrida o cancelar, limpia tanto el archivo cacheado como los temporales `.part`.
 - **E. Progresivas estimadas:**
   - En Etapa 1 (sin ejes oficiales DNV/Vialidad ni calibración por mojones), toda progresiva calculada lleva `chainage_is_estimated = true` y `position_confidence` en `B`, `C` o `none` (nunca `A`).
+- **F. Diseño por tramos de tiempo y red Docker local (Hito 1.2):**
+  - Al validar un video (`validate_video`), el worker divide su duración en tramos de **2 minutos** (`120 s`) y genera trabajos independientes por tramo (`extract_frames` → `detect_defects`), con clave única de idempotencia por `(run_id, job_type, segment_index)`. Cada tramo se reintenta por separado hasta 3 veces con espera exponencial; así la Etapa 4 podrá escalar tramos en paralelo sin rediseñar la cola ni el esquema.
+  - **Red Docker ↔ Supabase local:** los contenedores locales de Supabase exponen API (`54521`) y Postgres (`54522`) en el host. En `worker/docker-compose.yml` se configura `extra_hosts: ["host.docker.internal:host-gateway"]` y el worker se conecta a `http://host.docker.internal:54521` y `postgresql://postgres:postgres@host.docker.internal:54522/postgres`.
 
 ## 5. Esquema de base de datos (PostgreSQL + PostGIS)
 
@@ -65,6 +68,7 @@ Migraciones en [supabase/migrations/](../supabase/migrations/):
 
 - Inicial: [20261208213000_initial_schema.sql](../supabase/migrations/20261208213000_initial_schema.sql)
 - Hito 1.1 (Storage + desfase GPX + hardening RLS + RPC cola inicial): [20261208220000_hito_1_1_storage_gps_and_rls_hardening.sql](../supabase/migrations/20261208220000_hito_1_1_storage_gps_and_rls_hardening.sql)
+- Hito 1.2 (cola por tramos, `claim_next_job`, leases, reintentos, cancelación y reprocesamiento): [20261208231500_hito_1_2_queue_and_segments.sql](../supabase/migrations/20261208231500_hito_1_2_queue_and_segments.sql)
 
 Tablas principales:
 

@@ -55,17 +55,27 @@ jobs:
         run: uv run pytest
 
   supabase-db-tests:
-    name: Supabase DB (pgTAP)
+    name: Supabase DB (pgTAP + Worker Queue Integration)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
           version: latest
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
       - name: Start local Supabase
         run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,realtime
       - name: Run pgTAP tests
         run: supabase test db
+      - name: Run worker queue integration tests (a-f)
+        working-directory: worker
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54522/postgres
+        run: |
+          uv sync --dev --frozen
+          uv run pytest -v tests/test_queue_integration.py
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
