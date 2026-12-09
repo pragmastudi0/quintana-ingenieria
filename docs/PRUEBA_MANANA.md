@@ -93,3 +93,55 @@ El worker compara el rango horario real del video contra el rango UTC del `.gpx`
 - **Métricas físicas excluidas:** la plataforma **no** mide profundidad de baches, IRI ni retrorreflexión reglamentaria (EN 1436).
 - **Progresivas estimadas:** las progresivas se interpolan por distancia GPS (`chainage_is_estimated = true`), sin calibración por mojones ni ejes oficiales (Etapa 2/3).
 - **Entorno local:** todo corre contra Supabase local, Docker y `localhost:3000`; la lista de pasos para publicar en Supabase Cloud, Vercel y Modal GPU está en [PENDIENTES_NUBE.md](PENDIENTES_NUBE.md).
+
+---
+
+## 6. Etapa 2 — Trazabilidad en el tiempo, rutas, garantías e informes
+
+### Qué podés probar en Etapa 2
+
+1. **Rutas, eje y mojones (`/rutas`):**
+   - Creá una ruta (ej. `RP 34`) e importá su eje en **GeoJSON, KML o GPX** (ver sección 6.1 para bajar una ruta real desde OpenStreetMap).
+   - Cargá mojones conocidos a mano o mediante **CSV** con formato:
+     ```csv
+     km,lat,lon,label
+     10.000,-31.42050,-64.18800,Mojón km 10
+     12.000,-31.40500,-64.18800,Mojón km 12
+     ```
+   - Cuando proceses un relevamiento con GPS sobre esa ruta, las progresivas calibradas entre ≥ 2 mojones quedan con confianza **B** (nunca A), sin mojones con confianza **C**, se detecta el sentido (`ascendente` / `descendente`) y los puntos a más de 30 m (configurable) quedan marcados fuera de ruta sin progresiva.
+2. **Trabajos de demarcación y garantías (`/demarcacion`):**
+   - Cargá una obra (`ruta`, `sentido`, `km_from–km_to`, tipo `borde`/`eje`/`otras`, material, `ejecución`, `fin de garantía`, responsable).
+   - Todo relevamiento cuyo tramo, sentido y fecha caigan dentro de la garantía se vincula automáticamente; en el panel podés filtrar **Vigentes**, **Por vencer (≤ 90 días configurable)** y **Sin relevamiento posterior**.
+3. **Línea de tiempo y antes/después (`/rutas/<id>/linea-tiempo`):**
+   - Visualizá el perfil lineal (**tramos de 100 m × fechas**), hacé clic en una celda para abrir el detalle (observaciones por clase/validación + **continuidad visible estimada** de pintura), compará dos fechas detectando los tramos críticos donde la **pintura empeoró y hay deterioro de pavimento**, y usá el comparador **Lado a lado / Deslizador** con alerta si los fotogramas están separados más de `10 m` (configurable).
+4. **Informes defendibles (`/informes`) y rol lector del comitente (`client_reader`):**
+   - Creá un borrador, descargá el PDF y verificá los límites técnicos declarados y los SHA-256 de videos/fotogramas.
+   - Si el período incluye resultados simulados (`mock`), el PDF lleva marca de agua diagonal **`CONTIENE RESULTADOS SIMULADOS - NO VALIDO COMO EVIDENCIA`** y el sistema bloquea emitirlo como versión final.
+   - Compartí un informe por email con `comitente@vial.local` (contraseña local: `Comitente2026!`), iniciá sesión con ese usuario y comprobá que ve únicamente los informes compartidos y **no** accede a rutas, videos ni relevamientos internos.
+5. **Verificación pública SHA-256 (`/verificar`):**
+   - Sin iniciar sesión, arrastrá cualquier archivo o pegá un hash SHA-256 para comprobar localmente (sin subir el archivo) si coincide con un video original inmutable, un fotograma de evidencia o un informe emitido.
+6. **Herramientas de dataset COCO y evaluación (`worker`):**
+   - Script de evaluación:
+     ```zsh
+     cd /Users/gaspar/quintana-ingenieria/worker
+     uv run python ../scripts/evaluate-model.py --task pavement --model <ruta.onnx> --dataset-dir <dir_coco>
+     ```
+   - E2E reproducible completo de la Etapa 2:
+     ```zsh
+     cd /Users/gaspar/quintana-ingenieria/worker
+     uv run python ../scripts/e2e-etapa2.py
+     ```
+
+### 6.1 Cómo exportar el eje de una ruta real desde OpenStreetMap
+
+1. Ingresá a **Overpass Turbo** (`https://overpass-turbo.eu/`) y encuadrá el tramo de ruta de Córdoba que querés inspeccionar (ej. RP 34 o RP E-53).
+2. En el editor izquierdo pegá una consulta por código o nombre de ruta:
+   ```text
+   [out:json][timeout:25];
+   way["highway"]["ref"~"34"]({{bbox}});
+   (._;>;);
+   out body;
+   ```
+   *(Podés cambiar `"34"` por el código de la ruta o usar `["name"~"Altas Cumbres"]`).*
+3. Tocá **Ejecutar (Run)** y luego **Exportar → descargar como GeoJSON** (`export.geojson`).
+4. También podés usar un `.gpx` grabado durante el primer recorrido en `/rutas` → **Eje de ruta**: el importador acepta `.geojson`, `.kml` y `.gpx` directamente.

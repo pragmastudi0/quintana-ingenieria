@@ -22,6 +22,9 @@
 | **2.5** | Herramientas de dataset (muestreo diverso, COCO cajas+polígonos, split por tramo, `evaluate-model.py`) | Completado | 157 pgTAP (`09_dataset_tools.test.sql`), 42 pytest (`test_dataset_tools.py`), 28 Vitest, E2E CLI `evaluate-model.py` (`mAP50 = 1.0`) persistido en `model_evaluations` |
 | **2.6** | Informe defendible (PDF versionado `pdf-lib`, `/verificar` SHA-256 pública, rol `client_reader`) | Completado | 172 pgTAP (`10_reports_and_client_reader.test.sql`), 42 pytest, 31 Vitest (`report-pdf.test.ts`), E2E SQL (`emit_report` + bloqueo simulado + `client_reader` + `verify_evidence_hash`) |
 
+- **E2E completo Etapa 2 ([scripts/e2e-etapa2.py](../scripts/e2e-etapa2.py)):** PASS (`3` mojones calibrados en confianza `B`, `3` relevamientos vinculados a garantía, `11` segmentos de pintura en `100 m`, `4` ítems COCO sin fuga entre tramos, evaluación ONNX guardada en `model_evaluations`, borrador PDF `8.845 B` con marca de agua verificada, bloqueo de emisión de simulado y `verify_evidence_hash` como `anon`).
+- **Guía de pruebas locales actualizada:** [docs/PRUEBA_MANANA.md](PRUEBA_MANANA.md) (incluye Etapa 1 y Etapa 2 con exportación OSM y mojones CSV).
+
 ## Decisiones tomadas
 
 1. **Monorepo `/web`, `/worker`, `/supabase`, `/docs`:** separación limpia entre frontend Vercel, worker Docker y migraciones versionadas.
