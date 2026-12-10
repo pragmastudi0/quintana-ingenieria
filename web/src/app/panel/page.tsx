@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { OrgSwitcher } from "@/components/OrgSwitcher";
 import { SignOutButton } from "@/components/SignOutButton";
+import { getActiveOrgForPage } from "@/lib/active-org-server";
 import {
   PILOT_WARNING_BANNER,
   PRODUCT_LIMITATIONS_TEXT,
@@ -45,19 +47,12 @@ export default async function PanelPage() {
     redirect("/login");
   }
 
-  const { data: organizations, error: orgError } = await supabase
-    .from("organizations")
-    .select("id, name, slug")
-    .order("created_at", { ascending: true });
+  const { error: orgError } = await supabase.from("organizations").select("id").limit(1);
 
-  const activeOrg = organizations?.[0] ?? null;
-
-  const { data: memberships } = await supabase
-    .from("organization_members")
-    .select("org_id, role")
-    .eq("user_id", user.id);
-
-  const activeRole = memberships?.[0]?.role ?? null;
+  // Auditoría B-10: organización activa elegida por el usuario (no la primera membresía).
+  const { active, memberships } = await getActiveOrgForPage(supabase, user.id);
+  const activeOrg = active ? { id: active.org_id, name: active.org_name } : null;
+  const activeRole = active?.role ?? null;
   const isClientReader = activeRole === "client_reader";
 
   const { data: recentSurveys } = isClientReader
@@ -67,6 +62,7 @@ export default async function PanelPage() {
       .select(
         "id, km_from, km_to, direction, survey_date, routes(code, name)",
       )
+      .eq("org_id", activeOrg?.id ?? "")
       .order("created_at", { ascending: false })
       .limit(5);
 
@@ -92,6 +88,7 @@ export default async function PanelPage() {
               <p className="font-medium text-[#162328]">{user.email}</p>
               <p>{activeOrg ? activeOrg.name : "Sin organización asignada"}</p>
             </div>
+            <OrgSwitcher memberships={memberships} activeOrgId={activeOrg?.id ?? null} />
             <SignOutButton />
           </div>
         </div>
@@ -169,6 +166,14 @@ export default async function PanelPage() {
               >
                 Informes defendibles
               </Link>
+              {activeRole === "admin" && (
+                <Link
+                  href="/admin/licencias"
+                  className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
+                >
+                  Licencias de modelo
+                </Link>
+              )}
               <Link
                 href="/verificar"
                 className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"

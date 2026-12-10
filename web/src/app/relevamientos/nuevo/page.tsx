@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { NewSurveyForm } from "@/components/NewSurveyForm";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { getActiveOrgForPage } from "@/lib/active-org-server";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -20,12 +21,9 @@ export default async function NewSurveyPage() {
     redirect("/login");
   }
 
-  const { data: organizations } = await supabase
-    .from("organizations")
-    .select("id, name")
-    .order("created_at", { ascending: true });
-
-  const org = organizations?.[0];
+  // Auditoría B-10: organización activa elegida por el usuario.
+  const { active } = await getActiveOrgForPage(supabase, user.id);
+  const org = active ? { id: active.org_id, name: active.org_name } : null;
   if (!org) {
     redirect("/panel");
   }

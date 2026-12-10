@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MarkingWorksWorkspace } from "@/components/MarkingWorksWorkspace";
 import { PILOT_WARNING_BANNER } from "@/lib/domain";
+import { getActiveOrgForPage } from "@/lib/active-org-server";
 import { createClient } from "@/lib/supabase/server";
 import type { MarkingWorkStatusRow } from "@/lib/warranties";
 
@@ -17,20 +18,20 @@ export default async function DemarcacionPage() {
     redirect("/login");
   }
 
-  const { data: orgs } = await supabase
-    .from("organizations")
-    .select("id")
-    .order("created_at", { ascending: true });
-  const orgId = orgs?.[0]?.id ?? "";
+  // Auditoría B-10: organización activa elegida por el usuario.
+  const { active } = await getActiveOrgForPage(supabase, user.id);
+  const orgId = active?.org_id ?? "";
 
   const { data: routes } = await supabase
     .from("routes")
     .select("id, code, name")
+    .eq("org_id", orgId)
     .order("code", { ascending: true });
 
   const { data: works } = await supabase
     .from("marking_works_status_view")
     .select("*")
+    .eq("org_id", orgId)
     .order("warranty_ends_at", { ascending: true });
 
   return (

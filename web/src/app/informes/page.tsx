@@ -4,6 +4,7 @@ import {
   ReportsListClient,
   type ReportSummaryRow,
 } from "@/components/ReportsListClient";
+import { getActiveOrgForPage } from "@/lib/active-org-server";
 import { PILOT_WARNING_BANNER } from "@/lib/domain";
 import { createClient } from "@/lib/supabase/server";
 
@@ -19,19 +20,15 @@ export default async function InformesPage() {
     redirect("/login");
   }
 
-  const { data: memberships } = await supabase
-    .from("organization_members")
-    .select("org_id, role")
-    .eq("user_id", user.id);
-
-  const activeMembership = memberships?.[0] ?? null;
+  // Auditoría B-10: organización activa elegida por el usuario.
+  const { active: activeMembership } = await getActiveOrgForPage(supabase, user.id);
   const isClientReader = activeMembership?.role === "client_reader";
   const canManage = activeMembership?.role === "admin";
   const orgId = activeMembership?.org_id ?? "";
 
   const { data: routes } = isClientReader
     ? { data: [] }
-    : await supabase.from("routes").select("id, code, name").order("code");
+    : await supabase.from("routes").select("id, code, name").eq("org_id", orgId).order("code");
 
   const { data: markingWorks } = isClientReader
     ? { data: [] }
@@ -40,14 +37,20 @@ export default async function InformesPage() {
         .select(
           "id, route_id, direction, marking_type, km_from, km_to, executed_at, warranty_ends_at",
         )
+        .eq("org_id", orgId)
         .order("executed_at", { ascending: false });
 
-  const { data: reports } = await supabase
+  // El lector del comitente ve los informes compartidos con él (RLS); el resto, los de su
+  // organización activa.
+  const reportsQuery = supabase
     .from("reports")
     .select(
       "id, route_id, direction, marking_work_id, date_from, date_to, title, client_name, status, version_number, contains_simulated, pdf_sha256, emitted_at, created_at",
-    )
-    .order("created_at", { ascending: false });
+    );
+  const { data: reports } = await (isClientReader
+    ? reportsQuery
+    : reportsQuery.eq("org_id", orgId)
+  ).order("created_at", { ascending: false });
 
   const routeMap = new Map(
     (routes ?? []).map((r) => [r.id, `${r.code} · ${r.name}`]),

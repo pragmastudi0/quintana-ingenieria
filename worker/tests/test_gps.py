@@ -40,7 +40,7 @@ SAMPLE_GPX = b"""<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
-def test_parse_gpx_and_interpolate_every_3m() -> None:
+def test_parse_gpx_speeds_and_interpolate_midpoint() -> None:
     points = parse_gpx(SAMPLE_GPX)
     assert len(points) == 4
     # ~16.68 m en 1 segundo -> ~60 km/h

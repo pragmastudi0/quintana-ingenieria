@@ -65,9 +65,19 @@ export interface TrackLineGeoJson {
   coordinates: number[][];
 }
 
+// Auditoría M-04: una celda de texto que empieza con = + - @ (o tab / retorno) se abre como
+// fórmula en Excel o Sheets. Se antepone un apóstrofo. Los números (p. ej. latitudes
+// negativas) no se tocan.
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+
+export function neutralizeCsvFormula(str: string): string {
+  return FORMULA_PREFIX.test(str) && !PLAIN_NUMBER.test(str) ? `'${str}` : str;
+}
+
 function escapeCsvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
-  const str = String(value);
+  const str = neutralizeCsvFormula(String(value));
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

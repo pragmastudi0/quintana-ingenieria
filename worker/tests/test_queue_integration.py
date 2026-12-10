@@ -216,7 +216,7 @@ def test_a_two_parallel_workers_never_claim_same_job() -> None:
         _cleanup_fixture(DATABASE_URL, fx)
 
 
-def test_b_lease_expiry_allows_takeover_without_duplicate_results() -> None:
+def test_b_lease_expiry_allows_takeover_and_rejects_late_completion() -> None:
     assert DATABASE_URL is not None
     fx = _create_fixture(DATABASE_URL)
     try:

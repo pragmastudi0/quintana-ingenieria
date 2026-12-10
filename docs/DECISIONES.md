@@ -110,3 +110,20 @@ Registro cronológico de las decisiones técnicas, operativas y de producto toma
   - Después de cada trabajo corre un recolector de caché por antigüedad (`CACHE_MAX_AGE_HOURS`, 72 h) y por tamaño (`CACHE_MAX_BYTES`, 50 GiB).
   - El video rotulado se sube a una ruta por intento y sin `x-upsert`. Si ya existe su fila en `video_derivatives`, no se vuelve a generar.
 - **Por qué:** auditoría M-14 (la corrida podía quedar en `procesando` para siempre), A-06 (falsos negativos silenciosos tras reiniciar), M-09 (disco lleno) y M-15 (hash registrado distinto del archivo).
+
+### 2026-12-10 — FFmpeg GPL en la imagen del worker
+- **Decisión:** se mantiene el `ffmpeg` de Debian (GPL, con `libx264`) en la imagen del worker. Se usa solo como proceso externo (`subprocess`) para extraer fotogramas y generar el video rotulado; el código propio no lo enlaza.
+- **Consecuencia:** mientras la imagen se use solo internamente, no hay obligación adicional. Si se distribuye a terceros (un cliente que la corre en su infraestructura, por ejemplo), hay que entregar la licencia GPL de FFmpeg y ofrecer su código fuente correspondiente. La alternativa es una compilación LGPL sin `libx264` con otro codificador H.264 o AV1.
+- **Por qué:** auditoría B-12.
+
+### 2026-12-10 — Aprobación de licencias con motivo y organización activa
+- **Decisión:**
+  - `set_run_license_status(corrida, estado, motivo)` exige un motivo de al menos 10 caracteres y que quien llama sea admin de la organización de la corrida.
+  - Cada cambio deja un evento en `processing_events` con `kind = license_status_change`, estado anterior y nuevo, motivo, `actor_id` y `actor_email`, y su fecha.
+  - La pantalla `/admin/licencias` lista las corridas en `internal_review` de la organización activa y el historial.
+  - La organización activa se guarda en la cookie `vial_active_org`. Solo elige entre organizaciones de las que el usuario ya es miembro; si la cookie no coincide con ninguna, se usa la primera. Los datos los sigue protegiendo RLS.
+- **Por qué:** auditoría B-05 (aprobar licencias solo era posible por SQL y sin registro) y B-10 (el rol mostrado era el de la primera membresía).
+
+### 2026-12-10 — Cabeceras de seguridad y hash por bloques
+- **Decisión:** todas las rutas llevan CSP con `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` y `Permissions-Policy`. La CSP permite Supabase, las teselas de OpenFreeMap y `blob:`. Next.js sin nonces necesita `'unsafe-inline'` en scripts. `/verificar` calcula el SHA-256 por bloques de 8 MiB con una implementación propia en TypeScript, sin dependencias, así que no carga el archivo entero en memoria.
+- **Por qué:** auditoría B-08 (clickjacking sobre emitir y compartir) y B-09 (videos de varios GB).

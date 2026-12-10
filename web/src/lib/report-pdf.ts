@@ -142,6 +142,8 @@ export interface ReportEvidenceBundle {
 }
 
 /** Reemplaza caracteres fuera de WinAnsi para dibujar sin errores con Helvetica. */
+export const DRAFT_WATERMARK_TEXT = "BORRADOR - SIN VALIDEZ DE INFORME EMITIDO";
+
 export function sanitizeWinAnsi(input: string): string {
   return input
     .replace(/[→➔]/g, "->")
@@ -365,6 +367,21 @@ export async function buildDefensibleReportPdf(
       `- ${f.survey_date} | km ${f.chainage_km !== null ? Number(f.chainage_km).toFixed(3) : "-"} | SHA-256: ${f.sha256}`,
       { indent: 6, size: 8.5 },
     );
+  }
+
+  // Auditoría B-04: un borrador lleva su marca en TODAS las páginas, no solo en la portada.
+  if (bundle.report.status !== "emitido") {
+    for (const p of doc.getPages()) {
+      p.drawText(DRAFT_WATERMARK_TEXT, {
+        x: 120,
+        y: 420,
+        size: 22,
+        font: fontBold,
+        color: rgb(0.55, 0.55, 0.55),
+        opacity: 0.22,
+        rotate: degrees(38),
+      });
+    }
   }
 
   // 7. Marca de agua diagonal en TODAS las páginas cuando contiene datos simulados o licencia en revisión

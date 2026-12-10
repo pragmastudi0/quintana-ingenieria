@@ -78,7 +78,7 @@ select throws_ok($$select public.validate_observation('a1400000-0000-4000-8000-0
 select throws_ok($$insert into public.reports (org_id, route_id, direction, date_from, date_to, title, client_name, scope_text) values ('a1400000-0000-4000-8000-0000000000a1', 'a1400000-0000-4000-8000-00000000a0a1', 'ascendente', '2026-01-01', '2026-02-01', 'x', 'c', 'a')$$, '42501', null, 'A-03 operator: no crea borradores de informe');
 select is(pg_temp.affected($q$update public.reports set title = 'x'$q$), 0, 'A-03 operator: no edita borradores');
 select throws_ok($$select public.share_report_with_email('a1400000-0000-4000-8000-0000000ea001'::uuid, 'a14_cliente@test.local')$$, 'P0001', null, 'A-03 operator: no comparte informes');
-select throws_ok($$select public.set_run_license_status('a1400000-0000-4000-8000-00000009a001'::uuid, 'verified')$$, 'P0001', null, 'A-03 operator: no aprueba licencias');
+select throws_ok($$select public.set_run_license_status('a1400000-0000-4000-8000-00000009a001'::uuid, 'verified', 'Motivo de prueba: dictamen legal')$$, 'P0001', null, 'A-03 operator: no aprueba licencias');
 select throws_ok($$insert into public.routes (org_id, code, name) values ('a1400000-0000-4000-8000-0000000000a1', 'OP', 'Ruta operador')$$, '42501', null, 'A-03 operator: no crea rutas (catálogo admin)');
 select is(pg_temp.affected($q$update public.routes set name = 'x'$q$), 0, 'A-03 operator: no edita rutas');
 select throws_ok($$select public.upsert_route_milestone('a1400000-0000-4000-8000-00000000a0a1'::uuid, 5, -64.0, -31.05)$$, 'P0001', null, 'A-03 operator: no carga mojones de ruta');
@@ -90,7 +90,7 @@ select lives_ok($$select public.start_survey_processing('a1400000-0000-4000-8000
 select set_config('request.jwt.claim.sub', 'a1400000-0000-4000-8000-000000000002', true);
 select lives_ok($$select public.validate_observation('a1400000-0000-4000-8000-0000000ba001'::uuid, 'confirmado')$$, 'validator: valida');
 select throws_ok($$insert into public.reports (org_id, route_id, direction, date_from, date_to, title, client_name, scope_text) values ('a1400000-0000-4000-8000-0000000000a1', 'a1400000-0000-4000-8000-00000000a0a1', 'ascendente', '2026-01-01', '2026-02-01', 'x', 'c', 'a')$$, '42501', null, 'A-03 validator: no crea borradores (solo admin)');
-select throws_ok($$select public.set_run_license_status('a1400000-0000-4000-8000-00000009a001'::uuid, 'verified')$$, 'P0001', null, 'A-03 validator: no aprueba licencias');
+select throws_ok($$select public.set_run_license_status('a1400000-0000-4000-8000-00000009a001'::uuid, 'verified', 'Motivo de prueba: dictamen legal')$$, 'P0001', null, 'A-03 validator: no aprueba licencias');
 
 -- ---------------------------------------------------------------- admin
 select set_config('request.jwt.claim.sub', 'a1400000-0000-4000-8000-000000000001', true);

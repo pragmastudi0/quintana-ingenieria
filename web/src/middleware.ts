@@ -52,7 +52,8 @@ export async function middleware(request: NextRequest) {
       pathname.startsWith("/relevamientos") ||
       pathname.startsWith("/rutas") ||
       pathname.startsWith("/demarcacion") ||
-      pathname.startsWith("/informes"))
+      pathname.startsWith("/informes") ||
+      pathname.startsWith("/admin"))
   ) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";

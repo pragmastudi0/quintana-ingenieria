@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { sha256File } from "@/lib/sha256-stream";
 import { createClient } from "@/lib/supabase/client";
 
 interface VerificationResult {
@@ -24,6 +25,7 @@ export function HashVerifier() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<VerificationResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
 
   async function verifyHash(sha256Hex: string) {
     setErrorMsg(null);
@@ -60,13 +62,13 @@ export function HashVerifier() {
     setErrorMsg(null);
     setResult(null);
     setFileName(file.name);
+    setProgress(0);
     setBusy(true);
     try {
-      const buffer = await file.arrayBuffer();
-      const digest = await crypto.subtle.digest("SHA-256", buffer);
-      const hex = Array.from(new Uint8Array(digest))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
+      // Auditoría B-09: hash por bloques; un video de varios GB no entra entero en memoria.
+      const hex = await sha256File(file, {
+        onProgress: (fraction) => setProgress(Math.round(fraction * 100)),
+      });
       setHashInput(hex);
       await verifyHash(hex);
     } catch (err) {
@@ -106,6 +108,7 @@ export function HashVerifier() {
         {fileName && (
           <p className="mt-1 text-xs text-[#526066]">
             Archivo analizado: <strong>{fileName}</strong>
+            {progress !== null && progress < 100 && ` · calculando SHA-256… ${progress}%`}
           </p>
         )}
       </div>

@@ -25,6 +25,13 @@ open http://localhost:3000/login
 
 ---
 
+## Licencias de terceros
+
+- **FFmpeg (GPL):** la imagen del worker instala el paquete `ffmpeg` de Debian, compilado con `libx264` y por eso bajo GPL. El worker lo invoca como proceso aparte (no lo enlaza), así que el código propio no queda bajo GPL. Pero **si se distribuye la imagen Docker** a terceros, hay que cumplir la GPL de FFmpeg: incluir su licencia y ofrecer el código fuente de esa versión. Si no se quiere esa obligación, hay que usar una compilación LGPL de FFmpeg sin `libx264` y otro codificador. Detalle en `docs/DECISIONES.md`.
+- **Modelos:** RF-DETR es Apache 2.0. Los pesos entrenados con RDD2022 quedan en `internal_review` hasta que un administrador apruebe la licencia en `/admin/licencias`.
+
+---
+
 ## Documentación (`docs/`)
 
 - [`docs/ESTADO_Y_PROXIMOS_PASOS.md`](docs/ESTADO_Y_PROXIMOS_PASOS.md) — **Empezar por acá:** qué está hecho, qué está en prueba y hoja de ruta ordenada para retomar el proyecto.

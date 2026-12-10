@@ -10,11 +10,13 @@ El acceso es por correo y contraseña (Supabase Auth) con aislamiento por organi
 
 | Rol (`organization_members.role`) | Perfil habitual | Qué puede hacer |
 | --- | --- | --- |
-| **`operator`** | Operador de campo / carga | Crear relevamientos, subir videos y `.gpx`, usar carga en lote, cargar mojones de referencia, disparar/cancelar/reprocesar corridas y descargar videos rotulados. |
-| **`validator`** | Ingeniero validador | Todo lo operativo más revisar mapas y reproductor, validar observaciones (**Confirmar / Corregir / Rechazar**), analizar línea de tiempo antes/después y preparar borradores de informes. |
-| **`admin`** | Administrador de la organización | Todo lo anterior más gestionar catálogo de rutas/mojones, obras de demarcación/garantías, **emitir informes finales inmutables**, compartirlos con comitentes y aprobar estado legal de modelos (`set_run_license_status`). |
+| **`operator`** | Operador de campo / carga | Crear relevamientos sobre rutas existentes, subir videos y `.gpx`, usar carga en lote (sin crear rutas), cargar mojones de referencia del relevamiento, disparar/cancelar/reprocesar corridas y descargar videos rotulados. |
+| **`validator`** | Ingeniero validador | Todo lo del operador más validar observaciones (**Confirmar / Corregir / Rechazar**). Ve mapas, reproductor, línea de tiempo e informes, pero no crea ni edita borradores de informe. |
+| **`admin`** | Administrador de la organización | Todo lo anterior más el catálogo (rutas, eje, mojones de ruta, obras de demarcación y garantías), **crear, editar y emitir informes inmutables**, compartir informes ya emitidos con comitentes y aprobar la licencia de modelo de una corrida en **`/admin/licencias`**, con motivo obligatorio que queda registrado con autor y fecha. |
 | **`client_reader`** | Lector del comitente | **Solo lectura restringida:** únicamente ve el acceso acotado del panel, los informes emitidos compartidos con su email (`/informes`, `/informes/[id]`) y la verificación SHA-256 (`/verificar`). No accede a rutas, relevamientos ni videos internos. |
-| **`viewer`** | Lector interno *(disponible en esquema)* | Lectura interna dentro de la organización sin permisos de edición ni validación. |
+| **`viewer`** | Lector interno | Solo lectura dentro de la organización: no crea, sube, procesa ni valida. |
+
+Si el usuario pertenece a varias organizaciones, elige la **organización activa** con el selector del encabezado de `/panel`. El rol y los datos de cada pantalla son los de esa organización. Los permisos los impone la base de datos (RLS y funciones), no solo la interfaz.
 
 **Usuarios semilla en entorno local** *(nunca usar en la nube)*:
 - **Administrador / piloto:** `piloto@vial.local` / `Piloto2026!`
@@ -41,13 +43,14 @@ El acceso es por correo y contraseña (Supabase Auth) con aislamiento por organi
 3. Revisar las detecciones junto al **Reproductor con superposición y minimapa** y el mapa MapLibre.
 4. Para cada observación pendiente, usar **Confirmar**, **Corregir** (cambiando clase —incluyendo `parche` o `demarcacion_desgaste`— o severidad) o **Rechazar** agregando una nota técnica. Al validar el 100%, la corrida pasa automáticamente a **`Finalizado`**.
 5. Si hace falta corregir el kilometraje, volver al **Paso 2c** de `/relevamientos/[id]` y guardar una nueva versión de calibración (`v2`, sin perder las observaciones ni validaciones).
-6. Analizar el cruce soporte ↔ pintura en **Línea de tiempo y antes/después** (`/rutas/[id]/linea-tiempo`) y generar un **borrador de informe** en `/informes`.
+6. Analizar el cruce soporte ↔ pintura en **Línea de tiempo y antes/después** (`/rutas/[id]/linea-tiempo`) y pedirle al administrador el **borrador de informe** del tramo (solo el admin crea borradores en `/informes`).
 
 ### 2.3 Administrador
 1. Mantener el catálogo de rutas, ejes viales y mojones en `/rutas` y `/rutas/[id]`.
 2. Registrar obras de pintura y sus fechas de garantía en `/demarcacion`.
-3. Revisar borradores de informes en `/informes/[id]`, verificar que no haya resultados simulados ni modelos `internal_review` pendientes de aprobación legal, y presionar **«Emitir versión final (inmutable)»**.
-4. Compartir cada informe emitido con el email del usuario `client_reader` del comitente.
+3. Si las corridas del período usan un modelo en `internal_review`, aprobar su licencia en **`/admin/licencias`** escribiendo el motivo (por ejemplo, el dictamen legal). Queda registrado quién, cuándo y por qué.
+4. Crear y revisar borradores en `/informes` y `/informes/[id]`. Cada página del borrador lleva la marca de agua «BORRADOR». Verificar que no haya resultados simulados ni modelos `internal_review` y presionar **«Emitir versión final (inmutable)»**.
+5. Compartir cada informe **ya emitido** con el email del usuario `client_reader` del comitente (los borradores no se pueden compartir).
 
 ### 2.4 Lector del comitente (`client_reader`)
 1. Iniciar sesión en `/login` con su cuenta de comitente.
@@ -131,7 +134,7 @@ Al seleccionar un punto en el mapa, en la lista o en la barra del reproductor se
 - Muestra una alerta automática cuando la distancia geográfica entre ambos fotogramas supera los `10 m` (configurable).
 
 ### 3.12 Informes defendibles (`/informes` y `/informes/[id]`)
-- **`/informes`:** creación de borradores eligiendo ruta, rango de km, período y trabajo de demarcación asociado; listado de informes emitidos y borradores.
+- **`/informes`:** (solo admin) creación de borradores eligiendo ruta, rango de km, período y trabajo de demarcación asociado; listado de informes emitidos y borradores.
 - **`/informes/[id]`:**
   - Descarga del **PDF** generado con `pdf-lib`, que incluye resumen del tramo, límites técnicos declarados, observaciones validadas, análisis de pintura y tabla de hashes `SHA-256` de videos originales y fotogramas citados.
   - Los borradores llevan marca de agua; si el período incluye corridas simuladas (`mock`) muestra marca de agua diagonal **`CONTIENE RESULTADOS SIMULADOS - NO VALIDO COMO EVIDENCIA`** y el sistema **bloquea emitirlo** como versión final. También bloquea la emisión si existen detecciones de modelos en estado `internal_review`.

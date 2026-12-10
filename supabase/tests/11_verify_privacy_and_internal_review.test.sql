@@ -142,7 +142,7 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '62222222-2222-2222-2222-222222222222', true);
 select throws_ok(
-  $$select public.set_run_license_status('67777777-7777-7777-7777-777777777761'::uuid, 'verified')$$,
+  $$select public.set_run_license_status('67777777-7777-7777-7777-777777777761'::uuid, 'verified', 'Motivo de prueba: dictamen legal')$$,
   null,
   null,
   'admin de Org B no puede aprobar licencia de una corrida de Org A'
@@ -151,7 +151,7 @@ select throws_ok(
 -- Admin de Org A aprueba la licencia y entonces emit_report funciona
 select set_config('request.jwt.claim.sub', '61111111-1111-1111-1111-111111111111', true);
 select is(
-  (select license_status from public.set_run_license_status('67777777-7777-7777-7777-777777777761'::uuid, 'verified')),
+  (select license_status from public.set_run_license_status('67777777-7777-7777-7777-777777777761'::uuid, 'verified', 'Motivo de prueba: dictamen legal')),
   'verified',
   'admin de Org A cambia license_status a verified'
 );

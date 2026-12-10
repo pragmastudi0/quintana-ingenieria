@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { getActiveOrgForPage } from "@/lib/active-org-server";
 import { createClient } from "@/lib/supabase/server";
 import { RoutesCatalogClient, type RouteCatalogItem } from "@/components/RoutesCatalogClient";
 import { PILOT_WARNING_BANNER } from "@/lib/domain";
@@ -16,15 +17,14 @@ export default async function RutasPage() {
     redirect("/login");
   }
 
-  const { data: orgs } = await supabase
-    .from("organizations")
-    .select("id, name")
-    .order("created_at", { ascending: true });
-  const orgId = orgs?.[0]?.id ?? "";
+  // Auditoría B-10: organización activa elegida por el usuario.
+  const { active } = await getActiveOrgForPage(supabase, user.id);
+  const orgId = active?.org_id ?? "";
 
   const { data: rawRoutes } = await supabase
     .from("routes")
     .select("id, code, name, axis_geom, off_route_threshold_m")
+    .eq("org_id", orgId)
     .order("code", { ascending: true });
 
   const { data: milestones } = await supabase
