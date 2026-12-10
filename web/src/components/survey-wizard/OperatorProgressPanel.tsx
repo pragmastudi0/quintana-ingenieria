@@ -30,17 +30,17 @@ export function NoticeList({
         <li
           key={n.id}
           role="alert"
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border px-4 py-3 text-sm ${
             n.tone === "error"
-              ? "border-red-300 bg-red-50 text-red-900"
-              : "border-amber-300 bg-amber-50 text-amber-950"
+              ? "border-danger/30 bg-danger-soft text-danger"
+              : "border-warn/30 bg-warn-soft text-warn"
           }`}
         >
           <span>{n.text}</span>
           {n.action === "ver_resultados" && (
             <Link
               href={`/relevamientos/${surveyId}/resultados`}
-              className="shrink-0 rounded-lg border border-current px-3 py-1.5 text-xs font-semibold"
+              className="shrink-0 rounded-[var(--radius-md)] border border-current px-3 py-1.5 text-xs font-semibold"
             >
               Ver mapa
             </Link>
@@ -50,7 +50,7 @@ export function NoticeList({
               type="button"
               disabled={busy}
               onClick={() => onAction(n)}
-              className="shrink-0 rounded-lg border border-current bg-white px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+              className="shrink-0 rounded-[var(--radius-md)] border border-current bg-surface px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
             >
               {n.action === "reintentar"
                 ? "Reintentar"
@@ -117,25 +117,25 @@ export function OperatorProgressPanel({
   return (
     <section
       data-testid="operator-progress"
-      className="space-y-5 rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm"
+      className="space-y-5 rounded-[var(--radius-lg)] border border-line bg-surface p-6 shadow-sm"
     >
       {isDone ? (
         <div className="space-y-4">
-          <h2 className="text-xl font-semibold text-[#162328]">
+          <h2 className="text-xl font-semibold text-ink">
             {n === 0
               ? "Listo: no se detectaron deterioros en este recorrido."
               : `Listo: ${n} ${n === 1 ? "deterioro" : "deterioros"} para revisar`}
           </h2>
           <Link
             href={`/relevamientos/${surveyId}/resultados`}
-            className="inline-block rounded-xl bg-[#0F3D4C] px-8 py-3.5 text-base font-semibold text-white shadow-sm hover:bg-[#0B2E39]"
+            className="inline-block rounded-[var(--radius-lg)] bg-primary px-8 py-3.5 text-base font-semibold text-white shadow-sm hover:bg-primary-strong"
           >
             Ver resultados
           </Link>
         </div>
       ) : (
         <div>
-          <h2 className="text-lg font-semibold text-[#162328]">
+          <h2 className="text-lg font-semibold text-ink">
             {stage === "error"
               ? "El análisis tuvo un problema"
               : stage === "cancelado"
@@ -143,7 +143,7 @@ export function OperatorProgressPanel({
                 : "Analizando el recorrido"}
           </h2>
           {isRunning && (
-            <p className="mt-1 text-sm text-[#526066]">
+            <p className="mt-1 text-sm text-ink-muted">
               Podés cerrar esta página: el análisis sigue solo y el resultado aparece acá.
             </p>
           )}
@@ -153,8 +153,8 @@ export function OperatorProgressPanel({
       {(isRunning || isDone) && (
         <div className="space-y-3">
           <div className="flex items-center justify-between text-sm">
-            <span className="font-semibold text-[#162328]">{pct} %</span>
-            {isRunning && eta && <span className="text-[#526066]">{eta}</span>}
+            <span className="font-semibold text-ink">{pct} %</span>
+            {isRunning && eta && <span className="text-ink-muted">{eta}</span>}
           </div>
           <div
             role="progressbar"
@@ -162,10 +162,10 @@ export function OperatorProgressPanel({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={pct}
-            className="h-3 w-full overflow-hidden rounded-full bg-[#E3DFD6]"
+            className="h-3 w-full overflow-hidden rounded-full bg-line"
           >
             <div
-              className={`h-full transition-all ${isDone ? "bg-emerald-600" : "bg-[#0F3D4C]"}`}
+              className={`h-full transition-all ${isDone ? "bg-ok" : "bg-primary"}`}
               style={{ width: `${pct}%` }}
             />
           </div>
@@ -176,10 +176,10 @@ export function OperatorProgressPanel({
                 aria-current={idx === currentIdx ? "step" : undefined}
                 className={`rounded-full px-2 py-1 font-medium ${
                   idx === currentIdx
-                    ? "bg-[#0F3D4C] text-white"
+                    ? "bg-primary text-white"
                     : idx < currentIdx
-                      ? "bg-emerald-100 text-emerald-900"
-                      : "bg-[#EFECE4] text-[#7A878C]"
+                      ? "bg-ok-soft text-ok"
+                      : "bg-surface-muted text-ink-muted"
                 }`}
               >
                 {s.label}
@@ -197,17 +197,17 @@ export function OperatorProgressPanel({
       />
 
       {isDone && (
-        <div className="rounded-xl border border-[#E3DFD6] bg-[#FAF9F6] px-4 py-3 text-sm">
+        <div className="rounded-[var(--radius-lg)] border border-line bg-surface-muted px-4 py-3 text-sm">
           {labeledReady.length > 0 ? (
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-emerald-900">El video rotulado está listo.</span>
+              <span className="text-ok">El video rotulado está listo.</span>
               {labeledReady.map((d) =>
                 d.signed_url ? (
                   <a
                     key={d.id}
                     href={d.signed_url}
                     download={`rotulado-${d.run_id.slice(0, 8)}.mp4`}
-                    className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B2E39]"
+                    className="rounded-[var(--radius-md)] bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-strong"
                   >
                     Descargar video rotulado
                   </a>
@@ -215,19 +215,19 @@ export function OperatorProgressPanel({
               )}
             </div>
           ) : labeledPending ? (
-            <p className="text-[#162328]">
+            <p className="text-ink">
               Generando el video rotulado con la progresiva en pantalla. Te avisamos acá cuando esté listo.
             </p>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[#526066]">
+              <span className="text-ink-muted">
                 ¿Necesitás una copia del video con la progresiva escrita en pantalla?
               </span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={onRequestLabeled}
-                className="rounded-lg border border-[#0F3D4C] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F3D4C] hover:bg-[#0F3D4C]/5 disabled:opacity-50"
+                className="rounded-[var(--radius-md)] border border-primary bg-surface px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/5 disabled:opacity-50"
               >
                 Generar video rotulado
               </button>
@@ -236,11 +236,11 @@ export function OperatorProgressPanel({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAE6DC] pt-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-xs">
         <button
           type="button"
           onClick={onEditSteps}
-          className="font-medium text-[#0F3D4C] hover:underline"
+          className="font-medium text-primary hover:underline"
         >
           Revisar archivos y mojones
         </button>
@@ -249,7 +249,7 @@ export function OperatorProgressPanel({
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="font-medium text-red-700 hover:underline disabled:opacity-50"
+            className="font-medium text-danger hover:underline disabled:opacity-50"
           >
             Cancelar análisis
           </button>

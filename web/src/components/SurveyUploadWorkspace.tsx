@@ -16,6 +16,7 @@ import {
   type VideoDerivativeSummary,
 } from "@/components/ProcessingRunsPanel";
 import { parseGpxText, type ChainageDirection } from "@/lib/chainage";
+import { cellularWarning, useConnectionType } from "@/lib/connection";
 import {
   DEFAULT_PAVEMENT_MODEL_NAME,
   DEFAULT_PAVEMENT_MODEL_VERSION,
@@ -962,6 +963,11 @@ export function SurveyUploadWorkspace({
       n.id.startsWith("video_editado") || (n.id === "sin_gpx" && hasUploadedVideo),
   );
   const progress = operatorProgress(runs, jobs, nowMs);
+  const connectionType = useConnectionType();
+  const cellularNotices = videos
+    .filter((v) => v.status !== "uploaded")
+    .map((v) => cellularWarning(v.fileSizeBytes, connectionType))
+    .filter((m): m is string => m !== null);
 
   const activeCalibration =
     calibrations.find((c) => c.is_active) ?? calibrations[0] ?? null;
@@ -996,7 +1002,7 @@ export function SurveyUploadWorkspace({
   const tick = (
     <span
       aria-label="Listo"
-      className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white"
+      className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ok text-sm font-bold text-white"
     >
       ✓
     </span>
@@ -1026,15 +1032,15 @@ export function SurveyUploadWorkspace({
           <WizardSteps current={step} />
           <section
             data-testid="wizard-step"
-            className="space-y-6 rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm"
+            className="space-y-6 rounded-[var(--radius-lg)] border border-line bg-surface p-5 shadow-sm sm:p-6"
           >
             {step === 1 && (
               <>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-primary">
                     Paso 1 de 4 · Recorrido
                   </p>
-                  <h2 className="mt-1 text-lg font-semibold text-[#162328]">
+                  <h2 className="mt-1 text-lg font-semibold text-ink">
                     ¿Qué tramo recorriste?
                   </h2>
                 </div>
@@ -1048,7 +1054,7 @@ export function SurveyUploadWorkspace({
                   onDateChange={setSurveyDate}
                 />
                 {globalError && (
-                  <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                  <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
                     {globalError}
                   </p>
                 )}
@@ -1063,10 +1069,10 @@ export function SurveyUploadWorkspace({
             {step === 2 && (
               <>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-primary">
                     Paso 2 de 4 · Archivos
                   </p>
-                  <h2 className="mt-1 text-lg font-semibold text-[#162328]">
+                  <h2 className="mt-1 text-lg font-semibold text-ink">
                     Video y GPX del recorrido
                   </h2>
                 </div>
@@ -1077,12 +1083,12 @@ export function SurveyUploadWorkspace({
                     e.preventDefault();
                     void handleFilesSelected(Array.from(e.dataTransfer.files));
                   }}
-                  className="rounded-xl border-2 border-dashed border-[#C9C4B8] bg-[#FAF9F6] p-8 text-center"
+                  className="rounded-[var(--radius-lg)] border-2 border-dashed border-line-strong bg-surface-muted p-8 text-center"
                 >
-                  <p className="text-base font-medium text-[#162328]">
+                  <p className="text-base font-medium text-ink">
                     Arrastrá acá el video y el GPX juntos
                   </p>
-                  <p className="mt-1 text-sm text-[#526066]">
+                  <p className="mt-1 text-sm text-ink-muted">
                     Subí el video original del teléfono, sin editar. Si se corta la conexión, la
                     subida sigue desde donde quedó.
                   </p>
@@ -1101,20 +1107,26 @@ export function SurveyUploadWorkspace({
                   />
                   <label
                     htmlFor="video-file-input"
-                    className="mt-4 inline-block cursor-pointer rounded-lg bg-[#0F3D4C] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#0B2E39]"
+                    className="mt-4 inline-block cursor-pointer rounded-[var(--radius-md)] bg-primary px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-strong"
                   >
                     {isPreparingFiles ? "Preparando archivos…" : "Seleccionar videos y GPX"}
                   </label>
                 </div>
 
                 {globalError && (
-                  <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                  <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
                     {globalError}
                   </p>
                 )}
 
+                {cellularNotices.length > 0 && (
+                  <p role="status" className="rounded-[var(--radius-md)] border border-warn/30 bg-warn-soft p-3 text-sm text-warn">
+                    {cellularNotices[0]}
+                  </p>
+                )}
+
                 {(videos.length > 0 || gpxDisplayName) && (
-                  <ul className="divide-y divide-[#EAE6DC] rounded-xl border border-[#E3DFD6]">
+                  <ul className="divide-y divide-line rounded-[var(--radius-lg)] border border-line">
                     {videos.map((item) => {
                       const pct =
                         item.fileSizeBytes > 0
@@ -1130,8 +1142,8 @@ export function SurveyUploadWorkspace({
                               <span className="text-lg" aria-hidden="true">
                                 🎥
                               </span>
-                              <span className="font-medium text-[#162328]">{item.filename}</span>
-                              <span className="text-sm text-[#526066]">
+                              <span className="font-medium text-ink">{item.filename}</span>
+                              <span className="text-sm text-ink-muted">
                                 {formatClock(item.durationSeconds)}
                               </span>
                             </div>
@@ -1139,11 +1151,11 @@ export function SurveyUploadWorkspace({
                               tick
                             ) : item.status === "uploading" ? (
                               <div className="flex items-center gap-3">
-                                <span className="text-sm text-[#526066]">Subiendo… {pct} %</span>
+                                <span className="text-sm text-ink-muted">Subiendo… {pct} %</span>
                                 <button
                                   type="button"
                                   onClick={() => void handlePause(item.id)}
-                                  className="rounded-lg border border-[#C9C4B8] bg-white px-3 py-1 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]"
+                                  className="rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 py-1 text-xs font-medium text-ink hover:bg-surface-muted"
                                 >
                                   Pausar
                                 </button>
@@ -1152,22 +1164,22 @@ export function SurveyUploadWorkspace({
                               <button
                                 type="button"
                                 onClick={() => void handleResume(item)}
-                                className="rounded-lg bg-[#0F3D4C] px-3 py-1 text-xs font-medium text-white hover:bg-[#0B2E39]"
+                                className="rounded-[var(--radius-md)] bg-primary px-3 py-1 text-xs font-medium text-white hover:bg-primary-strong"
                               >
                                 Reanudar
                               </button>
                             )}
                           </div>
                           {item.status === "uploading" && (
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E3DFD6]">
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
                               <div
-                                className="h-full bg-[#0F3D4C] transition-all"
+                                className="h-full bg-primary transition-all"
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
                           )}
                           {item.errorMessage && (
-                            <p className="text-xs text-amber-800">{item.errorMessage}</p>
+                            <p className="text-xs text-warn">{item.errorMessage}</p>
                           )}
                         </li>
                       );
@@ -1178,20 +1190,20 @@ export function SurveyUploadWorkspace({
                           <span className="text-lg" aria-hidden="true">
                             📍
                           </span>
-                          <span className="font-medium text-[#162328]">{gpxDisplayName}</span>
+                          <span className="font-medium text-ink">{gpxDisplayName}</span>
                           {gpxMatch === true && (
-                            <span className="text-sm text-emerald-800">
+                            <span className="text-sm text-ok">
                               Coincide con la hora del video
                             </span>
                           )}
                           {gpxMatch === false && (
-                            <span className="text-sm text-amber-800">
+                            <span className="text-sm text-warn">
                               La hora no coincide con la del video: se puede ajustar después
                             </span>
                           )}
                         </div>
                         {isSavingGps ? (
-                          <span className="text-sm text-[#526066]">Subiendo…</span>
+                          <span className="text-sm text-ink-muted">Subiendo…</span>
                         ) : (
                           tick
                         )}
@@ -1232,14 +1244,14 @@ export function SurveyUploadWorkspace({
             {step === 4 && (
               <>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-primary">
                     Paso 4 de 4 · Procesar
                   </p>
-                  <h2 className="mt-1 text-lg font-semibold text-[#162328]">
+                  <h2 className="mt-1 text-lg font-semibold text-ink">
                     Revisá y procesá
                   </h2>
                 </div>
-                <ul className="space-y-2 rounded-xl border border-[#E3DFD6] bg-[#FAF9F6] px-4 py-3 text-sm text-[#162328]">
+                <ul className="space-y-2 rounded-[var(--radius-lg)] border border-line bg-surface-muted px-4 py-3 text-sm text-ink">
                   <li>
                     {routeLabel} · {direction} · {surveyDate || "sin fecha"}
                   </li>
@@ -1253,7 +1265,7 @@ export function SurveyUploadWorkspace({
                   <li>{milestonesSummary}</li>
                 </ul>
                 {globalError && (
-                  <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                  <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
                     {globalError}
                   </p>
                 )}
@@ -1271,7 +1283,7 @@ export function SurveyUploadWorkspace({
             <button
               type="button"
               onClick={() => setView("status")}
-              className="text-sm font-medium text-[#0F3D4C] hover:underline"
+              className="text-sm font-medium text-primary hover:underline"
             >
               Ver el estado del análisis
             </button>
@@ -1280,7 +1292,7 @@ export function SurveyUploadWorkspace({
       )}
 
       {view === "status" && globalError && (
-        <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+        <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
           {globalError}
         </p>
       )}
@@ -1288,15 +1300,15 @@ export function SurveyUploadWorkspace({
       <details
         open={detailsOpen}
         onToggle={(e) => setDetailsOpen(e.currentTarget.open)}
-        className="rounded-2xl border border-[#DFDBD2] bg-white shadow-sm"
+        className="rounded-[var(--radius-lg)] border border-line bg-surface shadow-sm"
       >
-        <summary className="cursor-pointer px-6 py-4 text-sm font-semibold text-[#526066] hover:text-[#162328]">
+        <summary className="cursor-pointer px-6 py-4 text-sm font-semibold text-ink-muted hover:text-ink">
           Detalles técnicos
         </summary>
-        <div className="space-y-6 border-t border-[#EAE6DC] px-6 py-5">
+        <div className="space-y-6 border-t border-line px-6 py-5">
           {videos.length > 0 && (
-            <div className="space-y-1 text-xs text-[#526066]">
-              <p className="font-semibold text-[#162328]">Archivos de video</p>
+            <div className="space-y-1 text-xs text-ink-muted">
+              <p className="font-semibold text-ink">Archivos de video</p>
               {videos.map((v) => (
                 <p key={v.id}>
                   {`Cap. ${v.chapterIndex} · ${v.filename} · SHA-256: ${v.sha256 ?? "pendiente de cálculo"}${
@@ -1314,8 +1326,8 @@ export function SurveyUploadWorkspace({
           )}
 
           <div className="space-y-3">
-            <p className="text-xs font-semibold text-[#162328]">GPS y sincronización</p>
-            <p className="text-xs text-[#162328]">
+            <p className="text-xs font-semibold text-ink">GPS y sincronización</p>
+            <p className="text-xs text-ink">
               {gpxDisplayName ? `GPX: ${gpxDisplayName}` : "Sin archivo GPX"} · Fuente de
               ubicación: {gpsSource === "gpx" ? "GPX externo" : gpsSource === "gpmf" ? "GPS embebido en el video" : "sin GPS"}
             </p>
@@ -1335,7 +1347,7 @@ export function SurveyUploadWorkspace({
                 />
                 <label
                   htmlFor="gps-file-input"
-                  className="inline-block cursor-pointer rounded-lg border border-[#0F3D4C] bg-white px-3 py-2 text-xs font-medium text-[#0F3D4C] hover:bg-[#0F3D4C]/5"
+                  className="inline-block cursor-pointer rounded-[var(--radius-md)] border border-primary bg-surface px-3 py-2 text-xs font-medium text-primary hover:bg-primary/5"
                 >
                   {externalGpsPath ? "Reemplazar GPX" : "Subir GPX"}
                 </label>
@@ -1344,7 +1356,7 @@ export function SurveyUploadWorkspace({
                 <div>
                   <label
                     htmlFor="gps-offset-input"
-                    className="block text-[11px] font-medium text-[#526066]"
+                    className="block text-[11px] font-medium text-ink-muted"
                   >
                     Desfase video ↔ GPX (s)
                   </label>
@@ -1354,30 +1366,30 @@ export function SurveyUploadWorkspace({
                     step="0.5"
                     value={gpsOffsetInput}
                     onChange={(e) => setGpsOffsetInput(e.target.value)}
-                    className="w-28 rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs"
+                    className="w-28 rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1.5 text-xs"
                   />
                 </div>
                 <button
                   type="button"
                   disabled={isSavingGps}
                   onClick={() => void handleSaveGpsOffset()}
-                  className="rounded-lg border border-[#C9C4B8] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#EFECE4] disabled:opacity-50"
+                  className="rounded-[var(--radius-md)] border border-line-strong bg-surface-muted px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted disabled:opacity-50"
                 >
                   Guardar desfase
                 </button>
               </div>
             </div>
             {gpsNotice && (
-              <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+              <p className="rounded-[var(--radius-md)] bg-ok-soft px-3 py-2 text-xs text-ok">
                 {gpsNotice}
               </p>
             )}
 
-            <div className="border-t border-[#EAE6DC] pt-3">
+            <div className="border-t border-line pt-3">
               <button
                 type="button"
                 onClick={() => setShowQualitySettings((prev) => !prev)}
-                className="text-xs font-medium text-[#0F3D4C] hover:underline"
+                className="text-xs font-medium text-primary hover:underline"
               >
                 {showQualitySettings
                   ? "Ocultar umbrales de desenfoque y exposición"
@@ -1394,7 +1406,7 @@ export function SurveyUploadWorkspace({
                     ] as const
                   ).map(([id, label, stepAttr, value, setter]) => (
                     <div key={id}>
-                      <label htmlFor={id} className="block text-[11px] font-medium text-[#526066]">
+                      <label htmlFor={id} className="block text-[11px] font-medium text-ink-muted">
                         {label}
                       </label>
                       <input
@@ -1403,7 +1415,7 @@ export function SurveyUploadWorkspace({
                         step={stepAttr}
                         value={value}
                         onChange={(e) => setter(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-2 py-1 text-xs"
+                        className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-2 py-1 text-xs"
                       />
                     </div>
                   ))}
@@ -1412,7 +1424,7 @@ export function SurveyUploadWorkspace({
                       type="button"
                       disabled={isSavingGps}
                       onClick={() => void handleSaveQualityConfig()}
-                      className="w-full rounded-lg border border-[#C9C4B8] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#EFECE4] disabled:opacity-50"
+                      className="w-full rounded-[var(--radius-md)] border border-line-strong bg-surface-muted px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted disabled:opacity-50"
                     >
                       Guardar umbrales
                     </button>

@@ -209,13 +209,13 @@ export function MilestonesStep({
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+        <p className="text-xs font-semibold uppercase tracking-wider text-primary">
           Paso 3 de 4 · Mojones (opcional)
         </p>
-        <h2 className="mt-1 text-lg font-semibold text-[#162328]">
+        <h2 className="mt-1 text-lg font-semibold text-ink">
           ¿Viste un cartel de km en el video?
         </h2>
-        <p className="mt-1 text-sm text-[#526066]">
+        <p className="mt-1 text-sm text-ink-muted">
           Si viste uno, frená el video justo frente al cartel, escribí el km y tocá «Usar este
           instante». Mejora la ubicación de cada deterioro. Si no viste ninguno, seguí con
           «Siguiente».
@@ -223,7 +223,7 @@ export function MilestonesStep({
       </div>
 
       {!gpxText && (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <p className="rounded-[var(--radius-md)] bg-warn-soft px-3 py-2 text-sm text-warn">
           Para usar los carteles hace falta el GPX del recorrido. Podés agregarlo en «Archivos» o
           seguir sin carteles.
         </p>
@@ -235,10 +235,10 @@ export function MilestonesStep({
           src={videoUrl}
           controls
           crossOrigin="anonymous"
-          className="max-h-80 w-full rounded-xl bg-black"
+          className="max-h-80 w-full rounded-[var(--radius-lg)] bg-black"
         />
       ) : (
-        <p className="rounded-lg border border-dashed border-[#C9C4B8] bg-[#FAF9F6] px-3 py-4 text-sm text-[#526066]">
+        <p className="rounded-[var(--radius-md)] border border-dashed border-line-strong bg-surface-muted px-3 py-4 text-sm text-ink-muted">
           El video aparece acá cuando termina de subir.
         </p>
       )}
@@ -247,10 +247,10 @@ export function MilestonesStep({
         {marks.map((mark, index) => (
           <div
             key={index}
-            className="flex flex-wrap items-end gap-4 rounded-xl border border-[#DFDBD2] bg-[#FAF9F6] p-4"
+            className="flex flex-wrap items-end gap-4 rounded-[var(--radius-lg)] border border-line bg-surface-muted p-4"
           >
             <label className="block text-sm">
-              <span className="font-medium text-[#162328]">Km del cartel</span>
+              <span className="font-medium text-ink">Km del cartel</span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -258,19 +258,19 @@ export function MilestonesStep({
                 placeholder="ej. 12,5"
                 value={mark.kmInput}
                 onChange={(e) => updateMark(index, { kmInput: e.target.value })}
-                className="mt-1 block w-32 rounded-lg border border-[#C9C4B8] bg-white px-3 py-2 text-sm"
+                className="mt-1 block w-32 rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 py-2 text-sm"
               />
             </label>
             <button
               type="button"
               onClick={() => captureInstant(index)}
               disabled={!videoUrl}
-              className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39] disabled:opacity-50"
+              className="rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-strong disabled:opacity-50"
             >
               Usar este instante
             </button>
             {mark.videoTimeSeconds !== null && (
-              <span className="text-sm text-[#162328]">
+              <span className="text-sm text-ink">
                 Instante: <strong>{formatMmssSeconds(mark.videoTimeSeconds)}</strong>
               </span>
             )}
@@ -279,10 +279,10 @@ export function MilestonesStep({
               <img
                 src={mark.snapshotDataUrl}
                 alt="Fotograma del cartel: confirmá que se ve el cartel"
-                className="max-h-28 rounded border border-[#D8D3C8] object-contain"
+                className="max-h-28 rounded border border-line object-contain"
               />
             ) : mark.snapshotStoragePath ? (
-              <span className="text-xs text-emerald-800">✓ Cartel guardado</span>
+              <span className="text-xs text-ok">✓ Cartel guardado</span>
             ) : null}
             {index > 0 && (
               <button
@@ -291,7 +291,7 @@ export function MilestonesStep({
                   setDirty(true);
                   setMarks((prev) => prev.filter((_, i) => i !== index));
                 }}
-                className="text-xs text-[#526066] hover:text-red-700"
+                className="text-xs text-ink-muted hover:text-danger"
               >
                 Quitar
               </button>
@@ -302,7 +302,7 @@ export function MilestonesStep({
           <button
             type="button"
             onClick={() => setMarks((prev) => [...prev, emptyMark()])}
-            className="text-sm font-medium text-[#0F3D4C] hover:underline"
+            className="text-sm font-medium text-primary hover:underline"
           >
             + Agregar otro mojón
           </button>
@@ -310,7 +310,7 @@ export function MilestonesStep({
       </div>
 
       {error && (
-        <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+        <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
           {error}
         </p>
       )}

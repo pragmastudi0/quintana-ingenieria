@@ -1,31 +1,41 @@
+import { buttonClass } from "@/components/ui/Button";
+
 export const WIZARD_STEPS = ["Recorrido", "Archivos", "Mojones", "Procesar"] as const;
 
 export type WizardStep = 1 | 2 | 3 | 4;
 
+/** Pasos del asistente: lista completa en pantallas anchas y «Paso N de 4» con barra en el celular. */
 export function WizardSteps({ current }: { current: WizardStep }) {
   return (
-    <ol aria-label="Pasos del relevamiento" className="flex flex-wrap gap-2 text-xs">
-      {WIZARD_STEPS.map((label, idx) => {
-        const n = (idx + 1) as WizardStep;
-        const state = n === current ? "current" : n < current ? "done" : "todo";
-        return (
-          <li
-            key={label}
-            aria-current={state === "current" ? "step" : undefined}
-            className={`flex items-center gap-2 rounded-full px-3 py-1.5 font-medium ${
-              state === "current"
-                ? "bg-[#0F3D4C] text-white"
-                : state === "done"
-                  ? "bg-emerald-100 text-emerald-900"
-                  : "bg-[#EFECE4] text-[#526066]"
-            }`}
-          >
-            <span aria-hidden="true">{state === "done" ? "✓" : n}</span>
-            {label}
-          </li>
-        );
-      })}
-    </ol>
+    <div>
+      <div className="sm:hidden" aria-hidden="true">
+        <p className="text-sm font-semibold text-ink">
+          Paso {current} de 4 · {WIZARD_STEPS[current - 1]}
+        </p>
+        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
+          <div className="h-full rounded-full bg-primary" style={{ width: `${(current / 4) * 100}%` }} />
+        </div>
+      </div>
+      <ol aria-label="Pasos del relevamiento" className="sr-only flex-wrap items-center gap-2 text-sm sm:not-sr-only sm:flex">
+        {WIZARD_STEPS.map((label, idx) => {
+          const n = (idx + 1) as WizardStep;
+          const state = n === current ? "current" : n < current ? "done" : "todo";
+          return (
+            <li key={label} aria-current={state === "current" ? "step" : undefined} className="flex items-center gap-2">
+              {idx > 0 && <span aria-hidden="true" className="h-px w-6 bg-line-strong" />}
+              <span
+                className={`flex items-center gap-2 rounded-full px-3 py-1.5 font-medium ${
+                  state === "current" ? "bg-primary text-on-primary" : state === "done" ? "bg-ok-soft text-ok" : "bg-surface-muted text-ink-muted"
+                }`}
+              >
+                <span aria-hidden="true">{state === "done" ? "✓" : n}</span>
+                {label}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -45,13 +55,9 @@ export function WizardNav({
   nextType?: "button" | "submit";
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-[#EAE6DC] pt-4">
+    <div className="sticky bottom-16 z-10 -mx-5 -mb-5 flex items-center justify-between gap-3 border-t border-line bg-surface px-5 py-3 sm:-mx-6 sm:-mb-6 sm:px-6 md:static md:mx-0 md:mb-0 md:bg-transparent md:px-0 md:pb-0">
       {onBack ? (
-        <button
-          type="button"
-          onClick={onBack}
-          className="rounded-lg border border-[#C9C4B8] bg-white px-4 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
-        >
+        <button type="button" onClick={onBack} className={buttonClass("secondary")}>
           Atrás
         </button>
       ) : (
@@ -61,7 +67,7 @@ export function WizardNav({
         type={nextType}
         onClick={nextType === "button" ? onNext : undefined}
         disabled={nextDisabled || busy}
-        className="rounded-lg bg-[#0F3D4C] px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B2E39] disabled:cursor-not-allowed disabled:opacity-50"
+        className={buttonClass("primary", "md", "px-6")}
       >
         {nextLabel}
       </button>

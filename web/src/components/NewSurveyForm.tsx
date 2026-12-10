@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { DEFAULT_CAMERA_MODEL } from "@/lib/domain";
@@ -85,16 +86,16 @@ export function NewSurveyForm({ orgId, orgName, routes }: NewSurveyFormProps) {
       <form
         onSubmit={handleSubmit}
         data-testid="wizard-step"
-        className="space-y-6 rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm"
+        className="space-y-6 rounded-[var(--radius-lg)] border border-line bg-surface p-5 shadow-sm sm:p-6"
       >
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-primary">
             Paso 1 de 4 · Recorrido
           </p>
-          <h2 className="mt-1 text-lg font-semibold text-[#162328]">
+          <h2 className="mt-1 text-lg font-semibold text-ink">
             ¿Qué tramo recorriste?
           </h2>
-          <p className="mt-1 text-xs text-[#526066]">{orgName}</p>
+          <p className="mt-1 text-xs text-ink-muted">{orgName}</p>
         </div>
 
         <RouteStepFields
@@ -108,7 +109,7 @@ export function NewSurveyForm({ orgId, orgName, routes }: NewSurveyFormProps) {
         />
 
         {errorMessage && (
-          <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
             {errorMessage}
           </p>
         )}
@@ -120,6 +121,12 @@ export function NewSurveyForm({ orgId, orgName, routes }: NewSurveyFormProps) {
           nextLabel={isSubmitting ? "Guardando…" : "Siguiente"}
         />
       </form>
+      <p className="text-sm text-ink-muted">
+        ¿Tenés varios videos y GPX de distintos recorridos?{" "}
+        <Link href="/relevamientos/nuevo?lote=1" className="font-semibold text-primary hover:underline">
+          Cargar varios a la vez
+        </Link>
+      </p>
     </div>
   );
 }

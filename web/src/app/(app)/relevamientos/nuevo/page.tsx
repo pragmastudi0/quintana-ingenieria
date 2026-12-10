@@ -1,72 +1,51 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { BatchUploadWorkspace } from "@/components/BatchUploadWorkspace";
 import { NewSurveyForm } from "@/components/NewSurveyForm";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { getActiveOrgForPage } from "@/lib/active-org-server";
+import { canManageCatalogAndReports, canOperate } from "@/lib/roles";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewSurveyPage() {
-  if (!isSupabaseConfigured()) {
-    redirect("/panel");
-  }
+/** Nuevo relevamiento: asistente de 4 pasos o, con ?lote=1, carga de varios recorridos a la vez. */
+export default async function NewSurveyPage({ searchParams }: { searchParams?: Promise<{ lote?: string }> }) {
+  if (!isSupabaseConfigured()) redirect("/panel");
 
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
 
-  if (!user) {
-    redirect("/login");
-  }
-
-  // Auditoría B-10: organización activa elegida por el usuario.
   const { active } = await getActiveOrgForPage(supabase, user.id);
-  const org = active ? { id: active.org_id, name: active.org_name } : null;
-  if (!org) {
-    redirect("/panel");
-  }
+  if (!active) redirect("/panel");
+  if (!canOperate(active.role)) redirect("/relevamientos");
+  const batch = (await searchParams)?.lote === "1";
 
   const { data: routes } = await supabase
     .from("routes")
     .select("id, code, name")
-    .eq("org_id", org.id)
+    .eq("org_id", active.org_id)
     .order("code", { ascending: true });
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4]">
-      <header className="border-b border-[#E3DFD6] bg-white">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-6 py-4">
-          <div className="text-sm text-[#526066]">
-            <Link href="/panel" className="hover:text-[#0F3D4C]">
-              Panel
-            </Link>{" "}
-            /{" "}
-            <Link href="/relevamientos" className="hover:text-[#0F3D4C]">
-              Relevamientos
-            </Link>{" "}
-            / <span className="font-medium text-[#162328]">Nuevo</span>
-          </div>
-          <div className="flex items-center gap-4">
-            <Link
-              href="/relevamientos/lote"
-              className="text-xs font-medium text-[#0F3D4C] hover:underline"
-            >
-              ¿Tenés varios videos y GPX? Carga en lote →
-            </Link>
-            <span className="text-xs text-[#526066]">{user.email}</span>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-4xl px-6 py-8">
-        <NewSurveyForm
-          orgId={org.id}
-          orgName={org.name}
+    <div className="mx-auto max-w-3xl">
+      <PageHeader
+        title={batch ? "Cargar varios recorridos" : "Nuevo relevamiento"}
+        back={batch ? { href: "/relevamientos/nuevo", label: "Un solo recorrido" } : { href: "/relevamientos", label: "Relevamientos" }}
+      />
+      {batch ? (
+        <BatchUploadWorkspace
+          orgId={active.org_id}
+          orgName={active.org_name}
           routes={routes ?? []}
+          canCreateRoutes={canManageCatalogAndReports(active.role)}
         />
-      </main>
+      ) : (
+        <NewSurveyForm orgId={active.org_id} orgName={active.org_name} routes={routes ?? []} />
+      )}
     </div>
   );
 }
