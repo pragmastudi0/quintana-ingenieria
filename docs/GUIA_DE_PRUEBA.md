@@ -28,6 +28,7 @@ Asegurate de tener abierto **Docker Desktop** y trabajá desde `/Users/gaspar/qu
    - Para pavimento:
      - Si no exportás `MODEL_PATH`, usa **`MockDetector`** y marca todas las corridas como *«Resultado simulado – no es una detección real»*.
      - Para probar el modelo **RF-DETR ONNX** descargado en `models/` (el directorio `models/` ya se monta en `/app/models:ro` dentro del contenedor), exportá antes:
+       El directorio `models/` está ignorado en git (salvo `.gitkeep` y las plantillas `*.example.json`). Si no tenés el `.json` de metadata, copiá la plantilla versionada: `cp models/rfdetr_rdd2022.example.json models/rfdetr_rdd2022.json`.
        ```zsh
        export MODEL_PATH=/app/models/rfdetr_rdd2022.onnx
        export MODEL_METADATA_PATH=/app/models/rfdetr_rdd2022.json

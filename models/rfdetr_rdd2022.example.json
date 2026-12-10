@@ -1,0 +1,21 @@
+{
+  "model_name": "rfdetr-small-rdd2022",
+  "model_version": "0.1.0-rdd2022",
+  "license": "CC BY-SA 4.0 – RDD2022 – internal_review",
+  "license_status": "internal_review",
+  "classes": [
+    "D00",
+    "D10",
+    "D20",
+    "D40"
+  ],
+  "confidence_threshold": 0.25,
+  "input_size": [
+    512,
+    512
+  ],
+  "output_format": "rfdetr",
+  "normalization": "imagenet",
+  "class_index_offset": 0,
+  "source_checkpoint": "checkpoint_best_ema.pth"
+}

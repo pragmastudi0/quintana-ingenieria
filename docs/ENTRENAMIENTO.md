@@ -92,7 +92,7 @@ Evaluar miles de imágenes del split `test` (`rdd2022_test_coco.zip`) en CPU loc
 
 ## 6. Activar el modelo en local y probar en video real
 
-Con los archivos ya descargados en `models/`:
+Con los archivos ya descargados en `models/`. Todo `models/` está ignorado en git salvo `.gitkeep` y `models/rfdetr_rdd2022.example.json`, la plantilla versionada de metadata (4 clases en orden, `class_index_offset: 0`, umbral `0.25`, `internal_review`). Si falta el `.json`, copiala: `cp models/rfdetr_rdd2022.example.json models/rfdetr_rdd2022.json`.
 
 ```zsh
 # ./scripts/run-worker-docker.sh exporta por defecto:
