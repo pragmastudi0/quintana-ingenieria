@@ -80,6 +80,7 @@
 - Reentrenar periódicamente y comparar cada nueva versión contra las anteriores en `model_evaluations` antes de promoverla.
 
 ### 5. Piloto con la empresa
+- **Requisito previo al piloto — gestión de usuarios** (decisión del 2026-12-11, rediseño UX §7.1): hoy *Administración › Usuarios* es una lista de solo lectura (rol y fecha de alta; el correo solo se ve para el propio usuario, porque la base no expone `auth.users`). Antes del piloto hay que agregar **invitar usuarios** (por correo, con rol) y **cambiar o quitar roles**, con una función de servidor que solo pueda usar un administrador y su registro de auditoría, y mostrar el correo de cada miembro.
 - Operar en campo junto a la empresa de demarcación sobre tramos reales con garantía activa (operador cargando relevamientos en lote, ingeniero validando observaciones y seguimiento multi-fecha en línea de tiempo).
 - Emitir informes piloto internos/controlados para ajustar usabilidad, tiempos de revisión por kilómetro y formato del PDF entregado.
 

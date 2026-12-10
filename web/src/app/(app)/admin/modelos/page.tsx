@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   LicenseApprovalClient,
@@ -7,6 +6,9 @@ import {
 } from "@/components/LicenseApprovalClient";
 import { getActiveOrgForPage } from "@/lib/active-org-server";
 import { createClient } from "@/lib/supabase/server";
+import { ModelsTable, summarizeModels } from "@/components/admin/ModelsTable";
+import { Card, CardTitle } from "@/components/ui/Card";
+import { PageHeader } from "@/components/ui/PageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -25,8 +27,8 @@ interface EventRow {
   metadata: Record<string, unknown> | null;
 }
 
-/** Aprobación de licencias de modelo (auditoría B-05). Solo administradores. */
-export default async function LicenciasPage() {
+/** Modelos (solo lectura) y aprobación de licencias (auditoría B-05). Solo administradores. */
+export default async function ModelosPage() {
   const supabase = await createClient();
   const {
     data: { user },
@@ -37,8 +39,16 @@ export default async function LicenciasPage() {
   const isAdmin = active?.role === "admin";
 
   let runs: PendingLicenseRun[] = [];
+  let models: ReturnType<typeof summarizeModels> = [];
   let history: LicenseHistoryEntry[] = [];
   if (active && isAdmin) {
+    const { data: allRuns } = await supabase
+      .from("processing_runs")
+      .select("model_name, model_version, license_status, created_at")
+      .eq("org_id", active.org_id)
+      .neq("model_name", "mock");
+    models = summarizeModels((allRuns ?? []) as Parameters<typeof summarizeModels>[0]);
+
     const { data: runRows } = await supabase
       .from("processing_runs")
       .select("id, model_name, model_version, created_at, surveys(survey_date, routes(code))")
@@ -73,32 +83,28 @@ export default async function LicenciasPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4]">
-      <header className="border-b border-[#E3DFD6] bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
-              Administración · {active?.org_name ?? "Sin organización"}
-            </p>
-            <h1 className="text-xl font-semibold text-[#162328]">Licencias de modelo</h1>
-          </div>
-          <Link
-            href="/panel"
-            className="rounded-lg border border-[#C9C4B8] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]"
-          >
-            ← Volver al panel
-          </Link>
-        </div>
-      </header>
-      <main className="mx-auto max-w-5xl px-6 py-8">
-        {isAdmin ? (
-          <LicenseApprovalClient runs={runs} history={history} />
-        ) : (
-          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-            Solo un administrador de la organización puede aprobar licencias de modelo.
-          </div>
-        )}
-      </main>
+    <div className="space-y-6">
+      <PageHeader title="Modelos y licencias" subtitle={active?.org_name} />
+      {isAdmin ? (
+        <>
+          <Card>
+            <CardTitle>Modelos de detección usados</CardTitle>
+            <div className="mt-3">
+              <ModelsTable models={models} />
+            </div>
+          </Card>
+          <Card>
+            <CardTitle>Aprobación de licencias</CardTitle>
+            <div className="mt-3">
+              <LicenseApprovalClient runs={runs} history={history} />
+            </div>
+          </Card>
+        </>
+      ) : (
+        <p className="rounded-[var(--radius-md)] border border-warn/30 bg-warn-soft p-4 text-sm text-warn">
+          Solo un administrador puede ver esta sección.
+        </p>
+      )}
     </div>
   );
 }
