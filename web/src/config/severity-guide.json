@@ -1,0 +1,45 @@
+{
+  "_nota": "Criterios visuales de severidad por clase. Editable: ajustalo al catálogo que use el comitente. Las fotos de ejemplo van en web/public/severidad/<RDD>/ y se listan acá con su ruta pública, p. ej. \"/severidad/D40/alta-1.jpg\" (2 a 3 por nivel).",
+  "clases": [
+    {
+      "rdd": "D00",
+      "clase": "fisura_longitudinal",
+      "nombre": "Fisura longitudinal",
+      "niveles": {
+        "baja": { "criterio": "Fisura fina y continua, apenas visible; bordes firmes, sin fisuras secundarias alrededor.", "fotos": [] },
+        "media": { "criterio": "Fisura bien visible, con bordes algo desgastados o fisuras secundarias finas cerca.", "fotos": [] },
+        "alta": { "criterio": "Fisura abierta con bordes desprendidos, ramificada o con pérdida de material a los lados.", "fotos": [] }
+      }
+    },
+    {
+      "rdd": "D10",
+      "clase": "fisura_transversal",
+      "nombre": "Fisura transversal",
+      "niveles": {
+        "baja": { "criterio": "Fisura fina que cruza el carril, apenas visible; bordes firmes.", "fotos": [] },
+        "media": { "criterio": "Fisura bien visible con bordes algo desgastados o fisuras secundarias finas.", "fotos": [] },
+        "alta": { "criterio": "Fisura abierta, con bordes desprendidos, escalón visible o pérdida de material.", "fotos": [] }
+      }
+    },
+    {
+      "rdd": "D20",
+      "clase": "piel_de_cocodrilo",
+      "nombre": "Piel de cocodrilo",
+      "niveles": {
+        "baja": { "criterio": "Malla de fisuras finas, todavía poco marcada; sin piezas sueltas ni hundimiento a la vista.", "fotos": [] },
+        "media": { "criterio": "Malla bien definida con bordes algo desgastados; las piezas siguen firmes.", "fotos": [] },
+        "alta": { "criterio": "Piezas sueltas o faltantes, bordes desprendidos o hundimiento visible en la zona.", "fotos": [] }
+      }
+    },
+    {
+      "rdd": "D40",
+      "clase": "bache",
+      "nombre": "Bache",
+      "niveles": {
+        "baja": { "criterio": "Bache chico y de aspecto superficial; bordes firmes, sin material suelto.", "fotos": [] },
+        "media": { "criterio": "Bache de tamaño medio, o con bordes que empiezan a desmoronarse.", "fotos": [] },
+        "alta": { "criterio": "Bache grande o varios juntos; bordes rotos, material suelto o agua acumulada.", "fotos": [] }
+      }
+    }
+  ]
+}

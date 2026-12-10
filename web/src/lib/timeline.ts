@@ -43,6 +43,16 @@ export interface TimelinePaintSegment {
   model_version: string;
 }
 
+import { computeConditionIndex, type IndexObservation, type SegmentIndex } from "@/lib/condition-index";
+
+export interface TimelineValidatedObservation extends IndexObservation {
+  survey_id: string;
+  frame_id?: string;
+  bbox?: { x1?: number; y1?: number; x2?: number; y2?: number; x?: number; y?: number; w?: number; h?: number } | null;
+  frame_width?: number | null;
+  frame_height?: number | null;
+}
+
 export interface RouteTimelinePayload {
   route: { id: string; code: string; name: string } | null;
   direction: "ascendente" | "descendente";
@@ -50,6 +60,8 @@ export interface RouteTimelinePayload {
   surveys: TimelineSurveyInfo[];
   pavement_segments: TimelinePavementSegment[];
   paint_segments: TimelinePaintSegment[];
+  /** Observaciones validadas (confirmadas o corregidas) para el índice por tramo. */
+  validated_observations?: TimelineValidatedObservation[];
 }
 
 export type CellHealthState = "sin_datos" | "bueno" | "atencion" | "critico";
@@ -67,6 +79,8 @@ export interface TimelineCell {
   paintByType: Partial<Record<PaintMarkingType, number>>;
   hasSimulated: boolean;
   healthState: CellHealthState;
+  /** Índice de condición del tramo (solo observaciones validadas); null si no hay. */
+  conditionIndex: SegmentIndex | null;
 }
 
 export interface TimelineMatrix {
@@ -129,7 +143,10 @@ function computeHealthState(
   return "bueno";
 }
 
-export function buildTimelineMatrix(payload: RouteTimelinePayload): TimelineMatrix {
+export function buildTimelineMatrix(
+  payload: RouteTimelinePayload,
+  measuresById: Record<string, { largo_m?: number | null }> = {},
+): TimelineMatrix {
   const segmentLengthM = payload.segment_length_m || 100;
   const stepKm = segmentLengthM / 1000;
   const binSet = new Set<number>();
@@ -149,6 +166,20 @@ export function buildTimelineMatrix(payload: RouteTimelinePayload): TimelineMatr
     const list = paintByKey.get(key) ?? [];
     list.push(p);
     paintByKey.set(key, list);
+  }
+
+  const indexByKey = new Map<string, SegmentIndex>();
+  const validatedBySurvey = new Map<string, TimelineValidatedObservation[]>();
+  for (const o of payload.validated_observations ?? []) {
+    const list = validatedBySurvey.get(o.survey_id) ?? [];
+    list.push(o);
+    validatedBySurvey.set(o.survey_id, list);
+  }
+  for (const [surveyId, list] of validatedBySurvey) {
+    for (const seg of computeConditionIndex(list, segmentLengthM, measuresById)) {
+      binSet.add(seg.segmentKmStart);
+      indexByKey.set(cellKey(surveyId, seg.segmentKmStart), seg);
+    }
   }
 
   const segmentKmStarts = Array.from(binSet).sort((a, b) => a - b);
@@ -196,6 +227,7 @@ export function buildTimelineMatrix(payload: RouteTimelinePayload): TimelineMatr
           paintContinuityAvg,
           hasData,
         ),
+        conditionIndex: indexByKey.get(key) ?? null,
       };
     }
   }

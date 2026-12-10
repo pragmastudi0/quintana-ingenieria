@@ -4,12 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { IndicatorClassOption } from "@/components/ObservationEvidenceCard";
 import type { ObservationMapRow } from "@/lib/export";
 import { QUICK_CLASS_KEYS, formatKm } from "@/lib/review";
+import type { SeverityLevel } from "@/lib/severity";
 import { FrameWithBox } from "./FrameWithBox";
+import { SeverityGuide } from "./SeverityGuide";
+import { SeverityPicker } from "./SeverityPicker";
 
 export interface QuickDecision {
   id: string;
   decision: "confirmado" | "corregido" | "rechazado";
   classCode: string | null;
+  /** Severidad visual asignada (opcional). */
+  severity?: SeverityLevel;
 }
 
 interface QuickReviewProps {
@@ -44,6 +49,7 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
   const [index, setIndex] = useState(0);
   const [selectedClass, setSelectedClass] = useState<string>(() => items[0]?.effective_class_code ?? "");
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null);
+  const [severity, setSeverity] = useState<SeverityLevel | "">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pointerStart = useRef<number | null>(null);
@@ -59,6 +65,7 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
       setIndex(next);
       setSelectedClass(item.effective_class_code);
       setZoom(null);
+      setSeverity("");
     },
     [queue],
   );
@@ -78,12 +85,13 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
     async (kind: "confirmar" | "descartar") => {
       if (!current || busy || decided[current.id]) return;
       const corrected = kind === "confirmar" && selectedClass && selectedClass !== current.effective_class_code;
-      const payload: QuickDecision =
+      const base: QuickDecision =
         kind === "descartar"
           ? { id: current.id, decision: "rechazado", classCode: null }
           : corrected
             ? { id: current.id, decision: "corregido", classCode: selectedClass }
             : { id: current.id, decision: "confirmado", classCode: null };
+      const payload: QuickDecision = kind !== "descartar" && severity ? { ...base, severity } : base;
       setBusy(true);
       setError(null);
       try {
@@ -98,7 +106,7 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
         setBusy(false);
       }
     },
-    [busy, current, decided, findUndecided, goTo, index, onDecide, selectedClass],
+    [busy, current, decided, findUndecided, goTo, index, onDecide, selectedClass, severity],
   );
 
   useEffect(() => {
@@ -239,6 +247,8 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
               <p className="text-xs text-[#7A878C]">Sin video para mostrar el momento.</p>
             )}
 
+            <SeverityPicker value={severity} onChange={setSeverity} compact label="Severidad visual (opcional)" />
+            <SeverityGuide classCode={selectedClass || current.effective_class_code} />
             {renderExtra?.(current)}
 
             <div className="grid grid-cols-2 gap-2">

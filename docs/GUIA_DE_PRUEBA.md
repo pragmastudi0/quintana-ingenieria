@@ -90,6 +90,14 @@ Cuando la cobertura no coincide, el worker registra el diagnóstico en la tarjet
 6. **«Cerrar revisión»**: confirmá y verificá que la corrida pasa a `Finalizado` y que lo pendiente figura como «No revisado» (filtro de estado).
 7. En la ficha, el historial muestra el método de cada validación; en el PDF del informe, las zonas salen como tramos y el anexo lista los métodos.
 
+### 2.y Severidad visual, medidas e índice
+1. En la ficha de una detección: la severidad empieza en «Sin asignar». Elegí Media y guardá; el historial la muestra. Abrí **«Guía de severidad»** y verificá los criterios de la clase.
+2. En la grilla (Alta) elegí **«Severidad para las marcadas»** antes de confirmar; en la revisión rápida, tocá Baja/Media/Alta antes de C.
+3. En una detección donde se vean el eje y el borde del carril aparece **«Medidas estimadas de apoyo»**; donde falta una línea, no aparece nada.
+4. Exportá el CSV: tiene `severidad_asignada` y `confianza_deteccion`, y ya no tiene columnas de severidad sugerida.
+5. En `/rutas/<id>/linea-tiempo`, las celdas con observaciones validadas muestran **«Índice N»**; al tocarla, el detalle explica la categoría y si es parcial.
+6. Para cargar fotos de ejemplo: copialas a `web/public/severidad/<RDD>/` y listalas en `web/src/config/severity-guide.json`.
+
 ## 5. Límites técnicos y estado vigente
 
 - **Métricas excluidas:** no mide retrorreflexión reglamentaria (EN 1436), profundidad de baches ni IRI; la demarcación es estimación visual (`ClassicPaintSegmenter`).

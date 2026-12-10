@@ -123,7 +123,7 @@ def test_onnx_detector_loads_tiny_model_and_filters_classes(tmp_path: Path) -> N
     assert dets[0].bbox_xyxy == (64, 240, 256, 384)
     assert dets[1].rdd_code == "D40"
     assert dets[1].class_code == "bache"
-    assert dets[1].proposed_severity == "alta"
+    assert dets[1].proposed_severity is None  # severidad visual: la asigna el ingeniero
 
 
 def test_load_detector_fails_without_simulated_fallback_when_model_missing(
@@ -294,7 +294,7 @@ def test_onnx_detector_supports_rfdetr_two_output_format(tmp_path: Path) -> None
     assert 0.89 <= dets[0].confidence <= 0.91
     assert dets[1].rdd_code == "D40"
     assert dets[1].bbox_xyxy == (320, 264, 480, 360)
-    assert dets[1].proposed_severity == "alta"
+    assert dets[1].proposed_severity is None  # severidad visual: la asigna el ingeniero
 
 
 def test_load_detector_uses_onnx_with_threshold_override_and_fails_when_missing(

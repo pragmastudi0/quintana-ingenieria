@@ -112,9 +112,10 @@ En la cabecera de la pantalla de resultados:
 
 ### 3.7 Validación profesional (ficha de observación en `/relevamientos/[id]/resultados`)
 Al seleccionar un punto en el mapa, en la lista o en la barra del reproductor se abre su tarjeta de evidencia:
-- Muestra el fotograma firmado del bucket privado `survey-frames` con el **recuadro SVG de detección** superpuesto, confianza del modelo, coordenadas, progresiva y `SHA-256`.
+- Muestra el fotograma firmado del bucket privado `survey-frames` con el **recuadro SVG de detección** superpuesto, la **confianza de la detección** (no es severidad), coordenadas, progresiva y `SHA-256`.
+- **Medidas estimadas de apoyo** (recuadro celeste): solo aparecen si en ese fotograma se ven las dos líneas del carril (eje y borde). Bache: diámetro aproximado; fisuras: largo aproximado; piel de cocodrilo: área y % del carril. Todas dicen «estimado ± N %». Nunca se estima profundidad ni ancho de fisura.
 - Botones de decisión profesional (append-only en `observation_validations`):
-  - **Confirmar:** aprueba la clase propuesta por la IA y la severidad elegida. La severidad que viene precargada es la *sugerida por el modelo según su confianza – no es una medición*; el validador debe revisarla. El PDF del informe no incluye severidad.
+  - **Confirmar:** aprueba la clase propuesta por la IA. La **severidad visual** (baja, media o alta) es opcional y empieza en «Sin asignar»: el sistema ya no la deduce de la confianza. Debajo está la **Guía de severidad** de la clase (desplegable), con los criterios y lugar para fotos de ejemplo. El PDF del informe no incluye severidad.
   - **Corregir:** permite reasignar la clase entre las 6 categorías del catálogo (`fisura_longitudinal`, `fisura_transversal`, `piel_de_cocodrilo`, `bache`, `parche`, `demarcacion_desgaste`), cambiar severidad y documentar el motivo.
   - **Rechazar:** descarta un falso positivo dejando nota técnica obligatoria.
 - Conserva el historial completo de decisiones, con el **método** de cada una (Individual, Grilla, Zona o Cierre de revisión), y pasa automáticamente la corrida a **`Finalizado`** al validar el 100% de las observaciones.
@@ -135,6 +136,7 @@ Al seleccionar un punto en el mapa, en la lista o en la barra del reproductor se
 ### 3.10 Línea de tiempo (`/rutas/[id]/linea-tiempo`)
 - Matriz lineal de **tramos de 100 metros × fechas** de relevamiento sobre la ruta seleccionada.
 - Al hacer clic en una celda se abre el detalle del tramo en esa fecha: conteo de observaciones por clase y estado de validación, más la **continuidad visible estimada de pintura** generada por el segmentador clásico (`Método clásico (umbral de color) – estimación visual`).
+- **Índice de condición** (0–100, 100 = sin deterioros) en cada celda, junto a la continuidad de pintura: verde Bueno (≥ 70), ámbar Regular (40–70), rojo Malo (< 40). Solo usa observaciones validadas; cada una descuenta según clase × severidad asignada × extensión. «Parcial» indica observaciones sin severidad asignada. Si hay medidas de fisuras, el detalle muestra los metros de fisura cada 100 m (estimado).
 - Modo de comparación entre dos fechas que destaca automáticamente los **tramos críticos donde la pintura empeoró y existe deterioro del soporte (pavimento)**.
 
 ### 3.11 Comparador antes/después (en `/rutas/[id]/linea-tiempo`)

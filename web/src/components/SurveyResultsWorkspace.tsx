@@ -31,6 +31,7 @@ import {
   type ConfidenceTiers,
   type ProposedZone,
 } from "@/lib/review";
+import type { MeasuresResult } from "@/lib/measures";
 import { createClient } from "@/lib/supabase/client";
 
 interface SurveyResultsWorkspaceProps {
@@ -54,6 +55,8 @@ interface SurveyResultsWorkspaceProps {
   confidenceTiers?: ConfidenceTiers;
   /** URL firmada del video original de cada capítulo (mini-video de la revisión rápida). */
   videoUrlsById?: Record<string, string>;
+  /** Medidas estimadas por observación (solo las que tienen referencia confiable). */
+  measuresById?: Record<string, MeasuresResult>;
 }
 
 function downloadBlob(filename: string, content: string, mimeType: string) {
@@ -84,6 +87,7 @@ export function SurveyResultsWorkspace({
   canValidate = true,
   confidenceTiers = DEFAULT_TIERS,
   videoUrlsById = {},
+  measuresById = {},
 }: SurveyResultsWorkspaceProps) {
   const evidenceRef = useRef<HTMLDivElement | null>(null);
   const [selectedKm, setSelectedKm] = useState<number | null>(null);
@@ -219,8 +223,8 @@ export function SurveyResultsWorkspace({
     if (error) throw new Error(error.message);
   }
 
-  async function handleGridConfirm(ids: string[]) {
-    await rpcOrThrow("confirm_observations_grid", { p_observation_ids: ids, p_validated_severity: null });
+  async function handleGridConfirm(ids: string[], severity: string | null) {
+    await rpcOrThrow("confirm_observations_grid", { p_observation_ids: ids, p_validated_severity: severity });
     await refreshFromSupabase();
   }
 
@@ -229,7 +233,7 @@ export function SurveyResultsWorkspace({
       p_observation_id: d.id,
       p_decision: d.decision,
       p_validated_class_code: d.classCode,
-      p_validated_severity: null,
+      p_validated_severity: d.severity ?? null,
       p_technical_note: null,
       p_method: "individual",
     });
@@ -241,6 +245,7 @@ export function SurveyResultsWorkspace({
     decision: "confirmado" | "rechazado",
     representativeIds: string[],
     maxGapM: number,
+    severity: string | null,
   ) {
     await rpcOrThrow("validate_zone", {
       p_run_id: selectedRunId,
@@ -248,6 +253,7 @@ export function SurveyResultsWorkspace({
       p_observation_ids: zone.observationIds,
       p_representative_ids: representativeIds,
       p_decision: decision,
+      p_validated_severity: severity,
       p_max_gap_m: maxGapM,
     });
     await refreshFromSupabase();
@@ -518,7 +524,7 @@ export function SurveyResultsWorkspace({
                           obs.chainage_km,
                           obs.chainage_is_estimated,
                         )}{" "}
-                        · {(Number(obs.confidence) * 100).toFixed(0)}% conf. ·{" "}
+                        · confianza de la detección {(Number(obs.confidence) * 100).toFixed(0)} % ·{" "}
                         {(obs.timestamp_ms / 1000).toFixed(1)} s
                       </p>
                     </button>
@@ -536,6 +542,7 @@ export function SurveyResultsWorkspace({
             indicatorClasses={indicatorClasses}
             onValidate={handleValidate}
             canValidate={canValidate}
+            measures={activeObservation ? (measuresById[activeObservation.id] ?? null) : null}
           />
         </div>
       </div>

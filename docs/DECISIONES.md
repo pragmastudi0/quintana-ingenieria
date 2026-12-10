@@ -134,7 +134,7 @@ Registro cronológico de las decisiones técnicas, operativas y de producto toma
   - `start_survey_processing` usa por defecto el modelo real (`rfdetr-small-rdd2022` / `0.1.0-rdd2022`), en vez de `mock`. service_role puede llamarla sin usuario.
 - **Por qué:** pedido del usuario al cerrar la auditoría: ningún usuario autenticado puede crear corridas simuladas, ni por la API ni por la base.
 
-### 2026-12-10 — Severidad sugerida por el modelo (M-11)
+### 2026-12-10 — Severidad sugerida por el modelo (M-11) — *reemplazada el 2026-12-11, ver «Severidad visual»*
 - **Decisión:** se mantiene la severidad que propone el modelo según su confianza, pero solo como ayuda para validar.
   - **Interfaz y exportación:** va siempre con el rótulo «Sugerida por el modelo según su confianza – no es una medición».
   - **CSV:** columnas separadas `severidad_sugerida_modelo`, `aviso_severidad_sugerida` y `severidad_validada`. La validada solo existe si la observación fue confirmada o corregida. Se quita `severidad_efectiva`, que mezclaba ambas.
@@ -163,3 +163,29 @@ Registro cronológico de las decisiones técnicas, operativas y de producto toma
 - **Zonas:** se proponen en el navegador (misma clase, consecutivas a menos de 15 m, configurable). La base vuelve a verificar la clase, la corrida y los huecos (`validate_zone`) y guarda la zona (`observation_zones`, inmutable) con sus km y fotos representativas. En el informe, las zonas se presentan como tramos.
 - **Cerrar revisión (decisión del usuario):** admin y validador; lo pendiente pasa a `no_revisado` con método `cierre` y la corrida a `Finalizado`. «No revisado» no es «rechazado»: no cuenta como deterioro activo en la línea de tiempo y no entra en el informe. El dataset no usa validaciones, así que tampoco entra ahí.
 - **Grilla:** el botón se habilita recién cuando el final de la grilla estuvo a la vista (IntersectionObserver), para no confirmar sin mirar. Las desmarcadas no se descartan: quedan pendientes y se ofrecen para revisar de a una.
+
+### 2026-12-11 — Severidad visual (reemplaza M-11)
+- **Decisión:** el sistema deja de derivar severidad de la confianza del modelo.
+  - **Worker:** `proposed_severity` queda vacío (`None`) en toda detección nueva. La columna se conserva solo como dato histórico de corridas anteriores; la interfaz, la exportación y el informe no la muestran.
+  - **Vista `observations_with_status`:** `effective_severity` es solo la severidad asignada por el validador (sin caer en la propuesta).
+  - **Confianza:** se muestra como «confianza de la detección», nunca como severidad. CSV: `confianza_deteccion`; GeoJSON: `detection_confidence`.
+- **Severidad asignada por el ingeniero:** baja, media o alta, **opcional** («Sin asignar» por defecto). Se elige en la ficha, en la revisión rápida (Media/Baja), para toda la selección de la grilla (Alta) y para una zona.
+  - CSV `severidad_asignada`; GeoJSON `assigned_severity`. Se quitaron `severidad_sugerida_modelo`, `aviso_severidad_sugerida` y `severidad_validada` (renombrada).
+  - **Guía visual desplegable** por clase (D00, D10, D20, D40) con criterios escritos y 3 lugares para fotos de ejemplo por nivel. Criterios en `web/src/config/severity-guide.json` (editable); fotos en `web/public/severidad/<RDD>/`.
+  - **Etiquetas para un futuro modelo de severidad:** vista `severity_labels` (fotograma, caja, clase efectiva, severidad, quién y cuándo), solo validadas con severidad y corridas reales. No se entrena nada todavía.
+- **Medidas estimadas de apoyo** (`web/src/lib/measures.ts`, parámetros en `web/src/config/medidas.json`):
+  - **Referencia:** las dos líneas del carril (eje y borde) detectadas por el segmentador de pintura en el **mismo fotograma** (máscara 160×90). Se ajusta una recta a cada línea con al menos 6 filas que tengan ambas y error de ajuste ≤ 1,5 px. El ancho del carril en píxeles crece lineal hacia abajo (plano de la calzada) y se anula en el punto de fuga.
+  - **Escala lateral** en la fila de la caja: px/m = ancho_carril_px / 3,5 m (configurable).
+  - **Distancia a lo largo de la calzada:** Z(fila) = f · 3,5 / ancho_carril_px(fila), con f = (ancho_imagen / 2) / tan(campo_visual / 2), campo visual horizontal 70° (configurable).
+  - **Por clase:** bache → diámetro aproximado (ancho de la caja); fisura transversal → largo (ancho de la caja); fisura longitudinal → largo (Z arriba − Z abajo); piel de cocodrilo → área (ancho × largo) y % del ancho del carril. Fisuras → metros de fisura cada 100 m en la línea de tiempo.
+  - **Margen:** suma cuadrática de la incertidumbre del ancho de carril (±0,25 m), el error de ajuste, la cuantización de la máscara y, para lo longitudinal, el campo visual (±10 %).
+  - **Sin referencia confiable no se muestra nada.** Nunca se estima profundidad ni ancho de fisura. Todo va rotulado «estimado».
+  - **Límite conocido:** en los videos actuales el eje aparece casi siempre, pero el borde solo en algunos fotogramas; por eso muchas detecciones no tienen medida.
+- **Índice de condición por tramo de 100 m** (`web/src/lib/condition-index.ts`, pesos en `web/src/config/indice-condicion.json`):
+  - 0–100 por deducción: índice = max(0, 100 − Σ deducciones), con deducción = peso_clase × peso_severidad × factor_extensión.
+  - peso_clase: bache 10, piel de cocodrilo 8, fisura transversal 4, fisura longitudinal 3, parche 2, desgaste de demarcación 0. peso_severidad: baja 1, media 2, alta 3; sin asignar 1 y el tramo se marca «parcial».
+  - factor_extensión = min(3, 1 + extensión_m / 10), extensión = largo agrupado a lo largo de la ruta (mínimo 1 m).
+  - Categorías: Bueno ≥ 70, Regular 40–70, Malo < 40.
+  - Solo cuentan observaciones **confirmadas o corregidas**; rechazadas, «No revisado» y pendientes no. Se muestra en la línea de tiempo junto a la continuidad de pintura. Los datos salen de `get_route_timeline_data.validated_observations`.
+- **Por qué:** la severidad derivada de la confianza no tiene base técnica. La asigna quien conoce la ruta, con criterios escritos y ejemplos; las medidas solo apoyan cuando hay una escala verificable en la imagen.
+- **Tests:** el test `web/src/__tests__/audit-m11-suggested-severity.test.tsx` se **retiró** porque verificaba el requisito anterior (mostrar la severidad sugerida), que el usuario cambió. En `worker/tests/test_detector_and_grouping.py` se **adaptaron** dos aserciones de `proposed_severity == "alta"` a `is None` por el mismo cambio de requisito; el resto del test no cambió.

@@ -4,7 +4,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   PRODUCT_LIMITATIONS_TEXT,
   SIMULATED_RESULT_BANNER,
-  SUGGESTED_SEVERITY_LABEL,
   formatChainageLabel,
 } from "@/lib/domain";
 import {
@@ -14,6 +13,10 @@ import {
   type ObservationValidationRow,
 } from "@/lib/export";
 import { createClient } from "@/lib/supabase/client";
+import { SeverityGuide } from "@/components/review/SeverityGuide";
+import { SeverityPicker } from "@/components/review/SeverityPicker";
+import type { SeverityLevel } from "@/lib/severity";
+import type { MeasuresResult } from "@/lib/measures";
 
 export interface IndicatorClassOption {
   code: string;
@@ -33,6 +36,8 @@ interface ObservationEvidenceCardProps {
   }) => Promise<void>;
   /** Auditoría A-03: solo validator o admin validan (la base también lo exige). */
   canValidate?: boolean;
+  /** Medidas estimadas de apoyo; null o ausente si no hay referencia confiable. */
+  measures?: MeasuresResult | null;
 }
 
 export function ObservationEvidenceCard({
@@ -41,13 +46,14 @@ export function ObservationEvidenceCard({
   indicatorClasses,
   onValidate,
   canValidate = true,
+  measures = null,
 }: ObservationEvidenceCardProps) {
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [decision, setDecision] = useState<"confirmado" | "corregido" | "rechazado">(
     "confirmado",
   );
   const [correctedClass, setCorrectedClass] = useState<string>("");
-  const [severity, setSeverity] = useState<string>("media");
+  const [severity, setSeverity] = useState<SeverityLevel | "">("");
   const [note, setNote] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -64,7 +70,7 @@ export function ObservationEvidenceCard({
         : "confirmado",
     );
     setCorrectedClass(observation.effective_class_code);
-    setSeverity(observation.effective_severity ?? "media");
+    setSeverity((observation.effective_severity as SeverityLevel | null) ?? "");
     setNote(observation.technical_note ?? "");
     setErrorMsg(null);
 
@@ -208,7 +214,7 @@ export function ObservationEvidenceCard({
       {/* Metadatos técnicos */}
       <div className="grid gap-2 rounded-xl bg-[#FAF9F6] p-3 text-xs text-[#526066] sm:grid-cols-2">
         <div>
-          <span className="font-medium text-[#162328]">Confianza IA:</span>{" "}
+          <span className="font-medium text-[#162328]">Confianza de la detección:</span>{" "}
           {(Number(observation.confidence) * 100).toFixed(1)}%
         </div>
         <div>
@@ -229,6 +235,23 @@ export function ObservationEvidenceCard({
           <code>{observation.model_name}</code> v{observation.model_version}
         </div>
       </div>
+
+      {measures && measures.items.length > 0 && (
+        <div data-testid="measures-box" className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
+          <p className="font-semibold">Medidas estimadas de apoyo</p>
+          <ul className="mt-1 space-y-0.5">
+            {measures.items.map((m) => (
+              <li key={m.key}>
+                {m.label}: {String(m.value).replace(".", ",")} {m.unit}{" "}
+                <span className="text-sky-800">(estimado ± {m.marginPct} %)</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-[11px] text-sky-800">
+            {measures.reference} No se estima profundidad ni ancho de fisura.
+          </p>
+        </div>
+      )}
 
       <p className="text-[11px] text-[#526066]">{PRODUCT_LIMITATIONS_TEXT}</p>
 
@@ -293,28 +316,9 @@ export function ObservationEvidenceCard({
         )}
 
         {decision !== "rechazado" && (
-          <div>
-            <label
-              htmlFor="val-severity-select"
-              className="block text-xs font-medium text-[#526066]"
-            >
-              Severidad visual
-            </label>
-            <select
-              id="val-severity-select"
-              value={severity}
-              onChange={(e) => setSeverity(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs"
-            >
-              <option value="baja">Baja</option>
-              <option value="media">Media</option>
-              <option value="alta">Alta</option>
-            </select>
-            {observation.proposed_severity && (
-              <p data-testid="suggested-severity" className="mt-1 text-[11px] text-[#7A6A3A]">
-                Severidad {observation.proposed_severity}: {SUGGESTED_SEVERITY_LABEL}.
-              </p>
-            )}
+          <div className="space-y-2">
+            <SeverityPicker value={severity} onChange={setSeverity} />
+            <SeverityGuide classCode={decision === "corregido" ? correctedClass : observation.effective_class_code} />
           </div>
         )}
 

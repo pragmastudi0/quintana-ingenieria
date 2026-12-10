@@ -16,10 +16,13 @@ import {
   type TimelineCell,
 } from "@/lib/timeline";
 import { MARKING_TYPE_LABELS } from "@/lib/warranties";
+import { INDEX_CATEGORY_LABELS } from "@/lib/condition-index";
 
 interface RouteTimelineWorkspaceProps {
   routeId: string;
   payload: RouteTimelinePayload;
+  /** Medidas estimadas por observación (largo de fisuras para m/100 m). */
+  measuresById?: Record<string, { largo_m?: number | null }>;
 }
 
 const HEALTH_BG: Record<string, string> = {
@@ -32,9 +35,10 @@ const HEALTH_BG: Record<string, string> = {
 export function RouteTimelineWorkspace({
   routeId,
   payload,
+  measuresById,
 }: RouteTimelineWorkspaceProps) {
   const router = useRouter();
-  const matrix = useMemo(() => buildTimelineMatrix(payload), [payload]);
+  const matrix = useMemo(() => buildTimelineMatrix(payload, measuresById ?? {}), [payload, measuresById]);
   const surveys = matrix.surveys;
 
   const [selectedCell, setSelectedCell] = useState<TimelineCell | null>(null);
@@ -199,6 +203,19 @@ export function RouteTimelineWorkspace({
                                   ? `${cell.paintContinuityAvg.toFixed(0)}%`
                                   : "—"}
                               </div>
+                              {cell.conditionIndex && (
+                                <div
+                                  className={`mt-0.5 rounded px-1 font-semibold ${
+                                    cell.conditionIndex.category === "bueno"
+                                      ? "bg-emerald-600 text-white"
+                                      : cell.conditionIndex.category === "regular"
+                                        ? "bg-amber-500 text-white"
+                                        : "bg-rose-600 text-white"
+                                  }`}
+                                >
+                                  Índice {Math.round(cell.conditionIndex.index)}
+                                </div>
+                              )}
                             </button>
                           </td>
                         );
@@ -232,6 +249,24 @@ export function RouteTimelineWorkspace({
                     .map(([cls, cnt]) => `${cls}: ${cnt}`)
                     .join(", ") || "sin deterioros activos"}
                   .
+                </p>
+                <p className="text-[#39464B]">
+                  <strong>
+                    {selectedCell.conditionIndex
+                      ? `Índice de condición: ${String(selectedCell.conditionIndex.index).replace(".", ",")} · ${INDEX_CATEGORY_LABELS[selectedCell.conditionIndex.category]}${selectedCell.conditionIndex.partial ? " (parcial)" : ""}`
+                      : "Índice de condición: sin observaciones validadas"}
+                  </strong>
+                  {selectedCell.conditionIndex?.crackMetersPer100m != null && (
+                    <span>
+                      {" "}
+                      · {selectedCell.conditionIndex.crackMetersPer100m.toFixed(1).replace(".", ",")} m de fisura cada 100 m (estimado)
+                    </span>
+                  )}
+                </p>
+                <p className="text-[11px] text-[#526066]">
+                  0 a 100 (100 = sin deterioros). Se calcula con solo observaciones validadas: cada una descuenta
+                  según clase × severidad asignada × extensión (pesos en config/indice-condicion.json).
+                  «Parcial»: hay observaciones sin severidad asignada (cuentan como baja).
                 </p>
                 <p className="text-[#39464B]">
                   <strong>Pintura (continuidad visible estimada):</strong>{" "}

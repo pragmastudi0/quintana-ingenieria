@@ -14,6 +14,7 @@ import {
   type ProposedZone,
   type TierKey,
 } from "@/lib/review";
+import { SEVERITY_LEVELS, type SeverityLevel } from "@/lib/severity";
 import { GridReview } from "./GridReview";
 import { KmStrip } from "./KmStrip";
 import { QuickReview, type QuickDecision } from "./QuickReview";
@@ -28,13 +29,14 @@ export interface ReviewPanelProps {
   videoUrls: Record<string, string>;
   /** Admin o validador con la corrida en revisión pendiente. */
   canClose: boolean;
-  onGridConfirm: (ids: string[]) => Promise<void>;
+  onGridConfirm: (ids: string[], severity: SeverityLevel | null) => Promise<void>;
   onQuickDecide: (d: QuickDecision) => Promise<void>;
   onZoneDecide: (
     zone: ProposedZone,
     decision: "confirmado" | "rechazado",
     representativeIds: string[],
     maxGapM: number,
+    severity: SeverityLevel | null,
   ) => Promise<void>;
   onCloseReview: () => Promise<void>;
   onOpenObservation: (id: string) => void;
@@ -67,6 +69,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const [closing, setClosing] = useState(false);
   const [closeError, setCloseError] = useState<string | null>(null);
   const [frameUrls, setFrameUrls] = useState<Record<string, string>>({});
+  const [gridSeverity, setGridSeverity] = useState<SeverityLevel | "">("");
+  const [zoneSeverity, setZoneSeverity] = useState<SeverityLevel | "">("");
 
   const scoped = useMemo(
     () =>
@@ -121,7 +125,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 
   async function handleGridConfirm(ids: string[]) {
     const unmarked = gridItems.filter((o) => !ids.includes(o.id)).map((o) => o.id);
-    await props.onGridConfirm(ids);
+    await props.onGridConfirm(ids, gridSeverity || null);
     setSetAside((prev) => new Set([...prev, ...unmarked]));
     setGridRound((r) => r + 1);
   }
@@ -137,6 +141,27 @@ export function ReviewPanel(props: ReviewPanelProps) {
     } finally {
       setClosing(false);
     }
+  }
+
+  function severitySelect(label: string, value: SeverityLevel | "", onChange: (v: SeverityLevel | "") => void) {
+    return (
+      <label className="flex items-center gap-2 text-xs text-[#526066]">
+        {label}
+        <select
+          aria-label={label}
+          value={value}
+          onChange={(e) => onChange(e.target.value as SeverityLevel | "")}
+          className="rounded-lg border border-[#C9C4B8] bg-white px-2 py-1 text-xs text-[#162328]"
+        >
+          <option value="">Sin asignar</option>
+          {SEVERITY_LEVELS.map((l) => (
+            <option key={l.value} value={l.value}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
   }
 
   const tabCount = (k: TabKey) => (k === "zonas" ? zones.length : trays[k].length);
@@ -268,7 +293,12 @@ export function ReviewPanel(props: ReviewPanelProps) {
                   frameUrls={frameUrls}
                   onConfirm={handleGridConfirm}
                   onOpen={props.onOpenObservation}
-                  footerExtra={props.gridFooterExtra}
+                  footerExtra={
+                    <>
+                      {severitySelect("Severidad para las marcadas", gridSeverity, setGridSeverity)}
+                      {props.gridFooterExtra}
+                    </>
+                  }
                 />
               )}
             </div>
@@ -291,8 +321,15 @@ export function ReviewPanel(props: ReviewPanelProps) {
             frameUrls={frameUrls}
             maxGapM={maxGapM}
             onMaxGapChange={setMaxGapM}
-            onDecide={(zone, decision, reps) => props.onZoneDecide(zone, decision, reps, maxGapM)}
-            renderExtra={props.renderZoneExtra}
+            onDecide={(zone, decision, reps) =>
+              props.onZoneDecide(zone, decision, reps, maxGapM, decision === "rechazado" ? null : zoneSeverity || null)
+            }
+            renderExtra={(zone) => (
+              <>
+                {severitySelect("Severidad para la zona", zoneSeverity, setZoneSeverity)}
+                {props.renderZoneExtra?.(zone)}
+              </>
+            )}
           />
         )}
       </div>

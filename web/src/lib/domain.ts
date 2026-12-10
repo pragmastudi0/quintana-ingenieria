@@ -60,9 +60,3 @@ export function formatChainageLabel(
   return isEstimated ? `km ${formatted} (estimada)` : `km ${formatted}`;
 }
 
-/**
- * M-11 (decisión del usuario, 2026-12-10): la severidad que propone el modelo se deriva de su
- * confianza. Se muestra solo como ayuda para validar, siempre con este rótulo, y nunca en el PDF.
- */
-export const SUGGESTED_SEVERITY_LABEL =
-  "Sugerida por el modelo según su confianza – no es una medición";

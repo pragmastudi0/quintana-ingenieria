@@ -52,7 +52,8 @@ class Detection:
     indicator_group: str
     confidence: float
     bbox_xyxy: tuple[int, int, int, int]
-    proposed_severity: str
+    # Siempre None: la severidad la asigna el ingeniero (no se deriva de la confianza).
+    proposed_severity: str | None
 
 
 @dataclass(frozen=True)
@@ -78,16 +79,6 @@ class Detector(ABC):
     @abstractmethod
     def detect(self, bgr: np.ndarray, *, frame_key: str) -> list[Detection]:
         raise NotImplementedError
-
-
-def _severity_for_confidence(confidence: float, rdd_code: str) -> str:
-    if rdd_code == "D40" and confidence >= 0.78:
-        return "alta"
-    if confidence >= 0.85:
-        return "alta"
-    if confidence >= 0.68:
-        return "media"
-    return "baja"
 
 
 class MockDetector(Detector):
@@ -161,7 +152,7 @@ class MockDetector(Detector):
                 indicator_group=indicator_group,
                 confidence=confidence,
                 bbox_xyxy=(x1, y1, x2, y2),
-                proposed_severity=_severity_for_confidence(confidence, rdd_code),
+                proposed_severity=None,  # la severidad la asigna el ingeniero al validar
             )
         ]
 
@@ -360,7 +351,7 @@ class OnnxDetector(Detector):
                     indicator_group=indicator_group,
                     confidence=conf,
                     bbox_xyxy=(x1, y1, x2, y2),
-                    proposed_severity=_severity_for_confidence(conf, rdd_code),
+                    proposed_severity=None,  # la severidad la asigna el ingeniero al validar
                 )
             )
         return detections
@@ -411,7 +402,7 @@ class OnnxDetector(Detector):
                     indicator_group=indicator_group,
                     confidence=conf,
                     bbox_xyxy=(x1, y1, x2, y2),
-                    proposed_severity=_severity_for_confidence(conf, rdd_code),
+                    proposed_severity=None,  # la severidad la asigna el ingeniero al validar
                 )
             )
         return detections

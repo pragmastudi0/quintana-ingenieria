@@ -17,6 +17,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { canValidate, getOrgRole } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeTiers } from "@/lib/review";
+import { loadMeasures, type MeasurableObservation } from "@/lib/measures-server";
 
 export const dynamic = "force-dynamic";
 
@@ -203,6 +204,12 @@ export default async function SurveyResultsPage({
           .order("validated_at", { ascending: false })
       : { data: [] };
 
+  // Medidas estimadas (solo donde el fotograma tiene las dos líneas del carril).
+  const measuresById = await loadMeasures(
+    supabase,
+    (obs ?? []) as unknown as MeasurableObservation[],
+  );
+
   const route = Array.isArray(survey.routes) ? survey.routes[0] : survey.routes;
   const routeLabel = route ? `${route.code} · ${route.name}` : "Relevamiento";
 
@@ -254,6 +261,7 @@ export default async function SurveyResultsPage({
           activeCalibration={activeCalibration}
           confidenceTiers={normalizeTiers(tiersRaw)}
           videoUrlsById={videoUrlsById}
+          measuresById={measuresById}
         />
       </main>
     </div>

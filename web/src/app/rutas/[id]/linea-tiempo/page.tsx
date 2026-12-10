@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { RouteTimelineWorkspace } from "@/components/RouteTimelineWorkspace";
 import { createClient } from "@/lib/supabase/server";
 import type { RouteTimelinePayload } from "@/lib/timeline";
+import { crackLengthM } from "@/lib/measures";
+import { loadMeasures, type MeasurableObservation } from "@/lib/measures-server";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +44,15 @@ export default async function RouteTimelinePage({
     notFound();
   }
 
+  // Largo estimado de fisuras validadas (m de fisura cada 100 m), solo con referencia confiable.
+  const cracks = (payload.validated_observations ?? []).filter(
+    (o) => o.frame_id && (o.effective_class_code === "fisura_longitudinal" || o.effective_class_code === "fisura_transversal"),
+  );
+  const crackMeasures = await loadMeasures(supabase, cracks as unknown as MeasurableObservation[]);
+  const measuresById = Object.fromEntries(
+    Object.entries(crackMeasures).map(([id, m]) => [id, { largo_m: crackLengthM(m) }]),
+  );
+
   return (
     <div className="min-h-screen bg-[#F8F7F4]">
       <header className="border-b border-[#E3DFD6] bg-white">
@@ -72,7 +83,7 @@ export default async function RouteTimelinePage({
       </header>
 
       <main className="mx-auto max-w-6xl px-6 py-8">
-        <RouteTimelineWorkspace routeId={id} payload={payload} />
+        <RouteTimelineWorkspace routeId={id} payload={payload} measuresById={measuresById} />
       </main>
     </div>
   );

@@ -1,4 +1,3 @@
-import { SUGGESTED_SEVERITY_LABEL } from "@/lib/domain";
 export interface ObservationBbox {
   x?: number;
   y?: number;
@@ -106,8 +105,8 @@ export const VALIDATION_METHOD_LABELS: Record<string, string> = {
 };
 
 /**
- * Severidad elegida por el validador (M-11). Solo existe si la observación fue confirmada o
- * corregida; si no, la única severidad es la sugerida por el modelo, que se exporta aparte.
+ * Severidad visual asignada por el ingeniero al validar (opcional). Solo existe si la
+ * observación fue confirmada o corregida. Nunca se deriva de la confianza de la detección.
  */
 function validatedSeverity(row: ObservationMapRow): string | null {
   return row.validation_status === "confirmado" || row.validation_status === "corregido"
@@ -122,10 +121,8 @@ export function observationsToCsv(rows: ObservationMapRow[]): string {
     "clase_ia",
     "clase_efectiva",
     "estado_validacion",
-    "severidad_sugerida_modelo",
-    "aviso_severidad_sugerida",
-    "severidad_validada",
-    "confianza",
+    "severidad_asignada",
+    "confianza_deteccion",
     "progresiva_estimada_km",
     "progresiva_es_estimada",
     "confianza_espacial",
@@ -148,8 +145,6 @@ export function observationsToCsv(rows: ObservationMapRow[]): string {
       row.class_code,
       row.effective_class_code,
       row.validation_status,
-      row.proposed_severity ?? "",
-      row.proposed_severity ? SUGGESTED_SEVERITY_LABEL : "",
       validatedSeverity(row) ?? "",
       Number(row.confidence).toFixed(4),
       row.chainage_km !== null ? Number(row.chainage_km).toFixed(3) : "",
@@ -209,10 +204,8 @@ export function observationsToGeoJson(
         effective_class_code: row.effective_class_code,
         effective_class_label: row.effective_class_label,
         validation_status: row.validation_status,
-        suggested_severity: row.proposed_severity,
-        suggested_severity_note: row.proposed_severity ? SUGGESTED_SEVERITY_LABEL : null,
-        validated_severity: validatedSeverity(row),
-        confidence: Number(row.confidence),
+        assigned_severity: validatedSeverity(row),
+        detection_confidence: Number(row.confidence),
         chainage_km: row.chainage_km,
         chainage_is_estimated: row.chainage_is_estimated,
         position_confidence: row.position_confidence,
