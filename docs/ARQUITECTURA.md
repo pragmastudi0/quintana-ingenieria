@@ -1,115 +1,172 @@
 # Arquitectura — Plataforma de Inspección y Trazabilidad Vial
 
-Este documento describe la arquitectura vigente del proyecto. Se mantiene actualizado al cierre de cada hito.
+Este documento describe la arquitectura vigente del sistema tal como opera hoy.
+
+---
 
 ## 1. Estructura de monorepo
 
 ```text
 /
-├── web/          # Aplicación web Next.js (App Router + React + TypeScript + Tailwind + PWA)
-├── worker/       # Worker independiente en Python dentro de Docker (FFmpeg, OpenCV, ONNX Runtime)
-├── supabase/     # Configuración Supabase CLI, migraciones PostGIS + RLS y seeds
-├── docs/         # Documentación viva (ARQUITECTURA.md, PROGRESO.md, informes)
-└── .github/      # CI/CD (lint, typecheck, tests y build)
+├── web/          # Aplicación web Next.js (App Router + React + TypeScript + Tailwind + PWA + MapLibre + pdf-lib)
+├── worker/       # Worker independiente en Python 3.12 dentro de Docker (FFmpeg, OpenCV, ONNX Runtime)
+├── supabase/     # Configuración Supabase CLI, migraciones PostgreSQL + PostGIS + RLS, tests pgTAP y seed local
+├── training/     # Notebook de entrenamiento RF-DETR en Google Colab
+├── scripts/      # Runners locales (dev-local.sh, run-worker-docker.sh), preparación RDD2022, evaluación y E2E
+├── docs/         # Documentación viva del proyecto
+└── .github/      # CI/CD (lint, typecheck, tests web/worker y pgTAP)
 ```
+
+---
 
 ## 2. Stack tecnológico y límites por componente
 
-- **Frontend (`/web`):** Next.js (App Router) + React + TypeScript, desplegado en **Vercel**, con **PWA** desde el inicio (`manifest.webmanifest` + Service Worker).
-  - *Restricción de Vercel:* límite de cuerpo de request de 4,5 MB. El video **nunca** pasa por Vercel: el navegador lo sube directo a Supabase Storage mediante protocolo reanudable **TUS**.
+- **Frontend (`/web`):** Next.js (App Router) + React + TypeScript + Tailwind, preparado para Vercel, con **PWA** (`manifest.webmanifest` + Service Worker).
+  - *Restricción de Vercel:* límite de cuerpo de request de `4,5 MB`. El video **nunca** pasa por Vercel: el navegador lo sube directo a Supabase Storage mediante protocolo reanudable **TUS** en fragmentos de `6 MiB`.
 - **Datos, Auth y Storage (`/supabase`):**
-  - En desarrollo: **Supabase local** (`supabase start` con Docker), límite de archivo en `10GiB` para pruebas de subida TUS y usuario semilla local (`piloto@vial.local`).
-  - En nube (ver [PENDIENTES_NUBE.md](PENDIENTES_NUBE.md)): región **São Paulo (`sa-east-1`)** para minimizar latencia de carga desde Córdoba.
-  - PostgreSQL + **PostGIS** (`EPSG:4326`), migraciones versionadas con Supabase CLI y tests de base de datos con **pgTAP** (`supabase test db`).
-  - Autenticación por email/contraseña (Supabase Auth).
-  - **Row Level Security (RLS)** habilitada en todas las tablas de negocio, aisladas por `org_id`.
+  - En desarrollo: **Supabase local** (`supabase start` con Docker: API/Storage `54521`, PostgreSQL `54522`, Studio `54523`), límite global de archivo `10 GiB` y usuarios semilla locales (`piloto@vial.local` y `comitente@vial.local`).
+  - En nube (ver [PENDIENTES_NUBE.md](PENDIENTES_NUBE.md)): región **São Paulo (`sa-east-1`)** para minimizar latencia de subida desde Córdoba.
+  - PostgreSQL + **PostGIS** (`EPSG:4326`), migraciones versionadas y tests de base de datos con **pgTAP** (`supabase test db`, `204/204` PASS).
+  - Autenticación por email/contraseña (Supabase Auth) y **Row Level Security (RLS)** en todas las tablas de negocio, aisladas por `org_id`.
 - **Procesamiento pesado (`/worker`):** Python 3.12 en Docker (`FFmpeg`, `OpenCV`, `ONNX Runtime`).
-  - Corre inicialmente en **CPU local**.
-  - GPU bajo demanda elegida: **Modal (NVIDIA L4)**, que se activará recién cuando el detector real esté listo.
-  - Usa `SUPABASE_SERVICE_ROLE_KEY` (nunca llega al navegador).
-- **Mapas:** **MapLibre GL JS** con mapa base vectorial **OpenFreeMap** (uso comercial permitido y gratuito para Etapa 1). En etapas posteriores puede cambiarse por **Protomaps (PMTiles)** o capa satelital comercial cambiando la URL de estilo.
+  - Corre actualmente en **CPU local** (`host.docker.internal:54521` / `54522` mediante `extra_hosts: ["host.docker.internal:host-gateway"]`).
+  - GPU bajo demanda elegida para nube: **Modal (NVIDIA L4)** con escalado a cero.
+  - Utiliza `SUPABASE_SERVICE_ROLE_KEY` y `DATABASE_URL` (nunca llegan al navegador).
+- **Mapas y PDF:** **MapLibre GL JS v6** (con `workerUrl` configurado localmente) sobre mapa base vectorial **OpenFreeMap** (gratuito para uso comercial, configurable por `NEXT_PUBLIC_MAP_STYLE_URL`). Informes PDF generados con **`pdf-lib`**.
 
-## 3. Reglas no negociables de producto e integridad
+---
 
-1. **IA propone, profesional valida:** Toda detección automática se guarda en `observations` (inmutable, solo inserción). La validación humana se guarda en tabla aparte (`observation_validations`, también append-only) con autor, fecha, decisión, clase/severidad corregida y nota técnica. La vista `observations_with_status` expone «Detectado por IA» o la última validación.
-2. **Originales inmutables:** El worker calcula y registra el `sha256` de cada archivo en `survey_videos`. Triggers SQL impiden borrar o alterar originales o sus hashes; ningún proceso automático borra o modifica videos originales.
-3. **Trazabilidad completa:** Cada observación referencia `video_id`, `frame_id`, `observed_at`, `model_name`, `model_version`, `confidence`, posición (`geom`) y estado de validación.
-4. **Límites técnicos explícitos en la interfaz:** No se mide profundidad de baches, IRI ni retrorreflexión (EN 1436). El estado de la demarcación es un índice visual de desgaste.
-5. **Aviso de piloto:** Mientras el modelo no esté validado con rutas argentinas, la UI muestra de forma visible *«Modelo en prueba – resultados no validados»*.
+## 3. Reglas no negociables de producto, integridad y privacidad
 
-## 4. Ajustes específicos de Etapa 1
+1. **IA propone, profesional valida:** Toda detección automática se guarda en `observations` (inmutable, solo inserción). La validación humana (`Confirmar`, `Corregir`, `Rechazar`) se guarda en tabla aparte (`observation_validations`, también append-only) con autor, fecha, decisión, clase/severidad corregida y nota técnica. La vista `observations_with_status` expone «Detectado por IA» o la última validación.
+2. **Originales inmutables:** El worker calcula y registra el `SHA-256` en streaming de cada video en `survey_videos`. Triggers SQL impiden borrar o alterar originales o sus hashes; ningún proceso automático borra o modifica videos originales.
+3. **Trazabilidad completa:** Cada observación referencia `video_id`, `frame_id`, `observed_at`, `model_name`, `model_version`, `confidence`, posición (`geom`) y estado de validación. Al recalibrar mojones se versiona `frame_chainage_versions` sin mutar `observations`.
+4. **Límites técnicos explícitos:** La interfaz y cada informe PDF declaran que el sistema **no mide profundidad de baches, IRI ni retrorreflexión reglamentaria (EN 1436)**; el estado de la demarcación es una estimación visual.
+5. **Aviso de piloto y aislamiento de simulaciones:** La UI muestra *«Modelo en prueba – resultados no validados»*. Las corridas del `MockDetector` (`model_name = 'mock'`) se marcan con `is_simulated = true` y `license_status = 'simulated'`, llevan banner propio y nunca se mezclan con detecciones reales.
+6. **Bloqueo legal (`internal_review`) y privacidad:** Los modelos entrenados con RDD2022 (`CC BY-SA 4.0`) se cargan con `license_status = 'internal_review'` y bloquean `emit_report` (junto con las corridas simuladas) hasta aprobación administrativa (`set_run_license_status`). El rol `client_reader` únicamente ve informes compartidos vía `report_shares`, y la verificación pública `/verificar` (`verify_evidence_hash`) confirma existencia, tipo y fecha sin exponer coordenadas, rutas, organización ni contenido.
 
-- **A. Cámara principal (iPhone), GPX prioritario y grabaciones divididas:**
-  - **Cámara definida para Etapa 1:** **iPhone, app Cámara nativa, 4K 30 fps, HDR apagado, lente 1×**.
-  - Como el video de iPhone solo guarda la ubicación inicial y no el recorrido continuo, la **fuente principal de GPS pasa a ser un archivo GPX** grabado en paralelo en el mismo teléfono; la telemetría **GPMF** (GoPro) queda como opción secundaria.
-  - **Sincronización video ↔ GPX:** se alinea priorizando el tag **`com.apple.quicktime.creationdate`** (con zona horaria), con `creation_time` como respaldo, contra las marcas de tiempo UTC del GPX, más el ajuste manual de desfase en segundos (`surveys.gps_time_offset_seconds`) configurable desde el relevamiento. Si el video no trae fecha embebida (`recorded_at = null`), se alinea `t = 0` con el inicio del GPX (+ capítulos previos y desfase) con confianza espacial `C`. Si los rangos horarios no se solapan, se informa explícitamente *«El GPX no coincide con el horario del video»* junto con ambos rangos y el desfase sugerido antes de caer a 1 fotograma/s.
-  - **Extracción VFR-safe y orientación real (Hito 1.3):** como el iPhone puede grabar con tasa de cuadros variable (VFR) y metadatos de rotación (*Display Matrix*), el worker consulta los timestamps reales (`pts_time`) con `ffprobe` (nunca `índice × fps`) y extrae con `ffmpeg` aplicando la rotación automática.
-  - **Muestreo, filtros de calidad configurables y caché local:** el GPX se descarga **una sola vez por corrida** y se cachea junto al video. Muestrea 1 fotograma cada **3 m** con GPS (descartando velocidad `< 3 km/h`) interpolando linealmente entre los dos puntos más cercanos, o 1 fotograma cada **1 s** sin GPS (descartando detención por diferencia visual). Los umbrales de desenfoque y exposición son configurables por entorno o por relevamiento (`surveys.quality_config`). Los fotogramas extraídos se guardan en caché local (`is_uploaded_evidence = false`); al bucket privado `survey-frames` solo subirán los fotogramas con evidencia detectada (Hito 1.4+).
-  - **Resumen de calidad y errores no recuperables:** cada corrida persiste `processing_runs.quality_summary` (% de cobertura GPS, corte más largo, desfase, advertencias de solapamiento, fotogramas por tramo y espacio en caché local / Storage). Los errores 400/404 de Storage se marcan inmediatamente como `error_no_recuperable` sin reintentar; los errores de conexión PostgreSQL usan espera exponencial (2 s… 60 s) sin inundar el log.
-  - **Detección e interfaz única (Hito 1.4):** `Detector` expone `MockDetector` (determinista, `model_name='mock'`, `is_simulated=true`, rotulado «Resultado simulado – no es una detección real») y `OnnxDetector` (ONNX Runtime CPU, `MODEL_PATH` + JSON de metadatos con clases permitidas `D00/D10/D20/D40` sin `parche`). Si falta `MODEL_PATH`, hace fallback a `MockDetector` y avisa en la corrida. Las detecciones consecutivas de la misma clase dentro de 12 m / ventana temporal se agrupan en una única observación, subiendo a `survey-frames` solo su mejor fotograma y llevando la corrida a `revision_pendiente` tras limpiar toda la caché local.
-  - **Resultados, mapa y validación (Hito 1.5):** `/relevamientos/[id]/resultados` renderiza el mapa **MapLibre GL JS** sobre tiles **OpenFreeMap** (`track_geom` + observaciones coloreadas por clase desde `observations_map_view`), filtros por clase/estado/confianza, lista ordenada por progresiva estimada, ficha con fotograma de evidencia firmado de `survey-frames` y caja SVG, validación profesional append-only vía `public.validate_observation` (que pasa la corrida a `finalizado` al validar el 100%) y exportación CSV/GeoJSON.
-  - Para cámaras que dividen grabaciones largas en capítulos (ej. `GX01xxxx`, `GX02xxxx`…), `survey_videos` incluye `chapter_index`, `recording_group_id` y `time_offset_seconds` para unir archivos continuos en un único relevamiento, conservando el `sha256` propio de cada archivo.
-  - `surveys` soporta `gps_source` (`gpx` | `gpmf` | `none`), `external_gps_path`, `gps_time_offset_seconds`, `quality_config` y `track_geom` unificado.
-- **B. Aislamiento del `MockDetector`:**
-  - Toda corrida del detector simulado usa `model_name = 'mock'`, que marca `is_simulated = true` y `license_status = 'simulated'`.
-  - La interfaz muestra «Resultado simulado – no es una detección real» y nunca mezcla resultados simulados con reales en el mapa ni en la bandeja de validación.
-- **C. Licencias y estrategia inicial de modelos (Hito 1.4):**
-  - Prohibido Ultralytics YOLO o librerías AGPL / no comerciales sin aprobación expresa.
-  - Opción preferida: **RF-DETR (Apache 2.0)** exportado a ONNX.
-  - Dado que los pesos públicos genéricos de RF-DETR no detectan deterioros viales, la Etapa 1 entrenará RF-DETR sobre **RDD2022 (CC BY-SA 4.0)** exclusivamente para evaluación interna (`license_status = 'internal_review'`, rotulado en UI como «interno – licencia en revisión», sin redistribuir pesos) mientras se resuelve la consulta legal.
-  - Como RDD2022 casi no contiene anotaciones de **parches**, la clase `parche` queda excluida del primer modelo automático, pero existe en `indicator_classes` para reclasificación manual durante la validación y armado de dataset propio de Córdoba mediante exportación de fotogramas.
-- **D. Egreso de datos en Supabase Pro y caché local:**
-  - **Espacio estimado para un video de 10 minutos:** a 60 km/h (~10 km recorridos), el muestreo cada 3 m produce **~3.333 fotogramas**. Guardados en caché local como JPEG completos (`q=95`), ocupan aproximadamente **1,0–1,3 GB en 1080p** (~300–400 KB/fotograma) o **3,3–6,0 GB en 4K** (~1,0–1,8 MB/fotograma) solo durante el procesamiento y se limpian al cerrar la corrida. Al bucket `survey-frames` únicamente suben los fotogramas vinculados a una observación agrupada (p. ej. 40–150 evidencias ≈ **15–250 MB**, dependiendo de la resolución y la cantidad de deterioros).
-  - El worker descarga por streaming (sin cargar el archivo completo en memoria), calcula el `sha256` al vuelo y cachea el archivo en `WORKER_CACHE_DIR/{sha256}.video` para que los pasos sucesivos por tramo no vuelvan a descargarlo. Al finalizar la corrida o cancelar, limpia tanto el archivo cacheado como los temporales `.part`.
-- **E. Progresivas estimadas:**
-  - En Etapa 1 (sin ejes oficiales DNV/Vialidad ni calibración por mojones), toda progresiva calculada lleva `chainage_is_estimated = true` y `position_confidence` en `B`, `C` o `none` (nunca `A`).
-- **F. Diseño por tramos de tiempo y red Docker local (Hito 1.2):**
-  - Al validar un video (`validate_video`), el worker divide su duración en tramos de **2 minutos** (`120 s`) y genera trabajos independientes por tramo (`extract_frames` → `detect_defects`), con clave única de idempotencia por `(run_id, job_type, segment_index)`. Cada tramo se reintenta por separado hasta 3 veces con espera exponencial; así la Etapa 4 podrá escalar tramos en paralelo sin rediseñar la cola ni el esquema.
-  - **Red Docker ↔ Supabase local:** los contenedores locales de Supabase exponen API (`54521`) y Postgres (`54522`) en el host. En `worker/docker-compose.yml` se configura `extra_hosts: ["host.docker.internal:host-gateway"]` y el worker se conecta a `http://host.docker.internal:54521` y `postgresql://postgres:postgres@host.docker.internal:54522/postgres`.
+---
 
-## 5. Esquema de base de datos (PostgreSQL + PostGIS)
+## 4. Captura, cola y flujo completo del procesamiento
 
-Migraciones en [supabase/migrations/](../supabase/migrations/):
+### 4.1 Estándar de captura e ingesta
+- **Cámara principal:** iPhone, app Cámara nativa, 4K a 30 fps, HDR apagado, lente 1× (ver [PROTOCOLO_CAPTURA.md](PROTOCOLO_CAPTURA.md)).
+- **Fuentes de GPS (`surveys.gps_source`):** únicamente **`gpx`** (principal, grabado en paralelo), **`gpmf`** (secundario GoPro) o **`none`**.
+- **Carga individual y en lote:** desde `/relevamientos/[id]` (TUS + GPX + Paso 2c mojones) o desde `/relevamientos/lote` (emparejamiento automático de múltiples MP4/MOV y GPX por horario de grabación o por orden de nombre, con sentido compartido y mojones A/B opcionales).
+- **Cola transaccional:** `validate_video` divide el video en tramos independientes de **2 minutos** (`120 s`) con clave de idempotencia `(run_id, job_type, segment_index)` y los encola en `processing_jobs` (`FOR UPDATE SKIP LOCKED`, leases con heartbeat y hasta 3 reintentos). Los pasos no implementados usan `mark_job_not_implemented` (`paso_no_implementado`), errores 400/404 de Storage van directo a `error_no_recuperable` y caídas de PostgreSQL reintentan con backoff de 2 s a 60 s.
 
-- Inicial: [20261208213000_initial_schema.sql](../supabase/migrations/20261208213000_initial_schema.sql)
-- Hito 1.1 (Storage + desfase GPX + hardening RLS + RPC cola inicial): [20261208220000_hito_1_1_storage_gps_and_rls_hardening.sql](../supabase/migrations/20261208220000_hito_1_1_storage_gps_and_rls_hardening.sql)
-- Hito 1.2 (cola por tramos, `claim_next_job`, leases, reintentos, cancelación y reprocesamiento): [20261208231500_hito_1_2_queue_and_segments.sql](../supabase/migrations/20261208231500_hito_1_2_queue_and_segments.sql)
-- Hito 1.3 (estados `paso_no_implementado`/`not_implemented`, `recorded_at`/`rotation_degrees`/`is_vfr`, `quality_summary`, bucket privado `survey-frames`): [20261209003000_hito_1_3_frames_gps_and_stub_status.sql](../supabase/migrations/20261209003000_hito_1_3_frames_gps_and_stub_status.sql)
-- Ajustes Hito 1.3 (`error_no_recuperable`, retiro de NMEA, `quality_config`, `file_size_bytes`/`is_uploaded_evidence`): [20261209013000_hito_1_3_fixes_local_cache_and_non_recoverable.sql](../supabase/migrations/20261209013000_hito_1_3_fixes_local_cache_and_non_recoverable.sql)
-- Hito 1.5 (`observations_map_view`, `get_survey_track_geojson`, `validate_observation`): [20261209030000_hito_1_5_results_map_and_validation.sql](../supabase/migrations/20261209030000_hito_1_5_results_map_and_validation.sql)
-- Hito 2.1 (`route_milestones`, `project_point_on_route` LRS con mojones B/C y detección de sentido/fuera de ruta): [20261209040000_hito_2_1_routes_milestones_lrs.sql](../supabase/migrations/20261209040000_hito_2_1_routes_milestones_lrs.sql)
-- Hito 2.2 (`marking_works`, `survey_marking_works`, triggers de vinculación automática y vista `marking_works_status_view`): [20261209050000_hito_2_2_marking_works_and_warranties.sql](../supabase/migrations/20261209050000_hito_2_2_marking_works_and_warranties.sql)
-- Hito 2.3 (`frame_paint_metrics` con máscaras comprimidas zlib, `paint_segment_aggregates` por tramos de 100 m): [20261209060000_hito_2_3_paint_segmentation.sql](../supabase/migrations/20261209060000_hito_2_3_paint_segmentation.sql)
-- Hito 2.4 (`get_route_timeline_data`, `find_nearest_frame_for_chainage`, perfil lineal y comparador antes/después): [20261209070000_hito_2_4_timeline_and_comparison.sql](../supabase/migrations/20261209070000_hito_2_4_timeline_and_comparison.sql)
-- Hito 2.5 (`dataset_versions`, `dataset_items`, `model_evaluations` append-only y pipeline COCO/métricas): [20261209080000_hito_2_5_dataset_tools.sql](../supabase/migrations/20261209080000_hito_2_5_dataset_tools.sql)
-- Hito 2.6 (`reports`, `report_shares`, `survey-reports`, aislamiento `client_reader` y `verify_evidence_hash` pública): [20261209090000_hito_2_6_defensible_reports.sql](../supabase/migrations/20261209090000_hito_2_6_defensible_reports.sql)
-- Privacidad `/verificar` + bloqueo `internal_review`: [20261209100000_det_real_verify_privacy_and_internal_review.sql](../supabase/migrations/20261209100000_det_real_verify_privacy_and_internal_review.sql) (`verify_evidence_hash` pública sin ubicaciones/organización/contenido y `set_run_license_status` admin-only).
-- Progresivas por mojones de referencia y videos rotulados: [20261209110000_reference_milestones_and_derivatives.sql](../supabase/migrations/20261209110000_reference_milestones_and_derivatives.sql) (`survey_chainage_calibrations`, `survey_reference_milestones`, `frame_chainage_versions`, `video_derivatives`, bucket privado `survey-derivatives` y RPC `save_survey_chainage_calibration`).
+### 4.2 Flujo completo de punta a punta
 
-Calibración por mojones de referencia y video rotulado 1080p:
+```text
+Validación (validate_video)
+  └─ Descarga streaming + SHA-256 + caché local WORKER_CACHE_DIR/{sha256}.video
+  └─ ffprobe (duración, VFR pts_time, rotación, com.apple.quicktime.creationdate)
+  └─ División en tramos de 2 min → encola render_labeled_video + extract_frames[0..N]
+        │
+        ├──▶ Video rotulado (render_labeled_video) [en paralelo]
+        │      └─ Resuelve calibración activa por mojones + GPX
+        │      └─ Una pasada FFmpeg MP4 H.264 1080p (CRF 22) + subtítulos ASS
+        │      └─ Sube a bucket survey-derivatives y registra video_derivatives
+        │
+        └──▶ Por cada tramo de 2 min:
+               Progresiva por mojones (_resolve_active_calibration)
+                 └─ Alinea video ↔ GPX (+ capítulos previos + gps_time_offset_seconds)
+                 └─ Calcula factor f (1 o 2 mojones), confianza B/C y advertencias
+                 └─ Proyecta sobre eje de ruta PostGIS (project_point_on_route, umbral 30 m)
+                      │
+                      ▼
+               Fotogramas (extract_frames)
+                 └─ Muestreo 1 frame cada 3 m (vel ≥ 3 km/h) o 1 s sin GPS (filtro detenido)
+                 └─ Filtros configurables de desenfoque y exposición (quality_config)
+                 └─ Guarda fotogramas en caché local + metadata en video_frames y frame_chainage_versions
+                 └─ Encola detect_defects[seg_idx]
+                      │
+                      ▼
+               Detección + Pintura + Agrupamiento + Ubicación (detect_defects)
+                 ├─ Pavimento: OnnxDetector (RF-DETR ONNX / legacy) o fallback MockDetector
+                 ├─ Pintura: ClassicPaintSegmenter por defecto (o OnnxPaintSegmenter si MODEL_PATH_PAINT)
+                 │    └─ Persiste máscaras zlib y porcentajes en frame_paint_metrics
+                 ├─ Agrupamiento: une detecciones consecutivas (≤ 12 m / ≤ 2 frames / ≤ 5.000 ms)
+                 ├─ Evidencia selectiva: sube solo mejores fotogramas a survey-frames e inserta observations
+                 └─ Al cerrar el último tramo (sin contar render_labeled_video):
+                      └─ Agrega pintura en tramos de 100 m (paint_segment_aggregates)
+                      └─ Vincula garantías (marking_works) y actualiza calidad/resumen
+                      └─ Limpia caché local y pasa corrida a revision_pendiente → finalizado (al 100% validado)
 
-- **1 o 2 mojones:** con 1 mojón usa `km(t) = km_ref + s · (d(t) − d_ref)` (`f = 1`, confianza `C`). Con 2 mojones calcula `f = |kmB − kmA| / |dB − dA|` y otorga confianza `B` entre A y B (y `C` si es extrapolado o si la sincronización horaria video↔GPX es supuesta por falta de `creation_time`). Al cambiar mojones (`save_survey_chainage_calibration`) se crea una versión inmutable (`v2`, `v3`…) y un trabajo `recalculate_chainage` que actualiza `frame_chainage_versions` y `observations_map_view` sin mutar `observations`.
-- **Copia derivada 1080p en una sola pasada FFmpeg:** junto con `extract_frames`, `validate_video` encola `render_labeled_video`, que genera una única copia MP4 H.264 1080p (`CRF 22` configurable) con subtítulos ASS proporcionales (`km XX+XXX`, aviso superior derecho `KM XX` al cruzar cada km entero, pie fijo con los 16 caracteres del SHA-256 original o `Sin posición GPS`). El original en `survey-videos` permanece inmutable.
-- **Carga en lote (`/relevamientos/lote`):** empareja automáticamente múltiples videos MP4/MOV y archivos GPX por solapamiento horario (leyendo `com.apple.quicktime.creationdate` / átomo `mvhd`) o por orden alfabético, permitiendo edición manual y mojones por cada par antes de encolar.
+Recalibración posterior (recalculate_chainage)
+  └─ Al guardar nuevos mojones en Paso 2c crea versión v2/v3... en survey_chainage_calibrations
+  └─ Recalcula frame_chainage_versions y vista observations_map_view sin mutar observations
+```
 
-Pipeline de pintura por defecto:
+### 4.3 Egreso y caché local
+El GPX y el video se descargan una única vez por corrida al caché local del worker. Para 10 min a 60 km/h (~3.333 fotogramas cada 3 m), los JPEG temporales (`~1,0–1,3 GB` en 1080p o `~3,3–6,0 GB` en 4K) permanecen en disco local durante la corrida y se eliminan al finalizar o cancelar; al bucket `survey-frames` solo suben las evidencias agrupadas (`~15–250 MB`).
 
-- `ClassicPaintSegmenter` (`classic_color_threshold` v1.0.0) usa ROI trapezoidal configurable + CLAHE/Top-Hat horizontal-vertical + umbrales adaptativos HSV/Lab para blanco y amarillo + morfología + separación `borde`/`eje`/`otras`, rotulado siempre como *«Método clásico (umbral de color) – estimación visual»* (sin IA; `MockPaintSegmenter` queda solo para pruebas unitarias).
+---
 
-Detector ONNX de pavimento (Etapa 1 / 2):
+## 5. Modelos de detección de pavimento y pintura vigentes
 
-- `OnnxDetector` soporta tanto el formato legacy `[1, N, 6]` como la exportación estándar de **RF-DETR** (2 salidas: `dets` `[1, Q, 4]` `cxcywh` normalizado + `labels` `[1, Q, C]` logits con `sigmoid` y normalización ImageNet). Los modelos entrenados con RDD2022 (`CC BY-SA 4.0`) se cargan con `license_status = 'internal_review'` y bloquean `emit_report` hasta aprobación administrativa.
+### 5.1 Detector de pavimento (`OnnxDetector` / `MockDetector`)
+- **Modelo real preferido:** **RF-DETR** (Apache 2.0) exportado a ONNX (`MODEL_PATH` + `MODEL_METADATA_PATH`). Prohibido Ultralytics YOLO o librerías AGPL sin aprobación expresa.
+- **Formato RF-DETR soportado:** 2 salidas (`dets` `[1, Q, 4]` en `cxcywh` normalizado + `labels` `[1, Q, C]` logits con `sigmoid` y normalización ImageNet), además de compatibilidad con formato legacy `[1, N, 6]`.
+- **Mapeo de clases (`class_index_offset = 0`):** el primer modelo (`rfdetr-small-rdd2022`, `0.1.0-rdd2022`) predice las 4 clases de RDD2022 (`D00` fisura longitudinal, `D10` fisura transversal, `D20` piel de cocodrilo, `D40` bache) directamente desde el índice `0` (`class_index_offset = 0`). La clase `parche` queda fuera del primer detector automático por escasez de etiquetas en RDD2022, pero está disponible en `indicator_classes` para reclasificación humana y armado de dataset propio de Córdoba.
+- **Estado legal:** marcado con `license_status = 'internal_review'` hasta resolución legal de RDD2022 (`CC BY-SA 4.0`). Si falta `MODEL_PATH`, hace fallback a `MockDetector` y avisa en UI/corrida.
 
-Tablas principales:
+### 5.2 Segmentador de pintura (`ClassicPaintSegmenter` por defecto)
+- **`ClassicPaintSegmenter` (`classic_color_threshold` v1.0.0):** activo por defecto en `detect_defects` (`is_simulated = false`, `license_status = 'verified'`). Aplica ROI trapezoidal configurable, mejora de contraste CLAHE/Top-Hat horizontal-vertical, umbrales adaptativos en espacios **HSV y Lab** para pintura blanca y amarilla, morfología y separación en `borde`, `eje` y `otras`.
+- Siempre se rotula como *«Método clásico (umbral de color) – estimación visual»*.
+- Si se configuran `MODEL_PATH_PAINT` y `MODEL_METADATA_PATH_PAINT`, el worker puede usar `OnnxPaintSegmenter`; `MockPaintSegmenter` queda solo para pruebas unitarias.
 
-- `organizations`, `organization_members` (aislamiento multi-tenant y roles; helper `public.user_org_ids()`).
-- `routes` (catálogo de rutas y futura geometría `axis_geom`).
-- `surveys` (relevamiento: ruta, progresiva desde/hasta, sentido, fecha, cámara, fuente GPS y track unificado).
-- `survey_videos` (archivos por capítulo con `sha256` inmutable, metadatos `ffprobe` y `track_geom`).
-- `indicator_classes` (catálogo extensible de indicadores: fisuras, baches, parches, demarcación).
-- `processing_runs` (corrida por versión de pipeline/modelo, idempotencia, `is_simulated`, `license_status`, métricas de tiempo y conteos).
-- `processing_jobs` (cola transaccional en PostgreSQL con `FOR UPDATE SKIP LOCKED`, *lease* y backoff exponencial hasta 3 intentos).
-- `processing_events` (historial append-only de transiciones de estado).
-- `video_frames` (fotogramas muestreados cada 3 m o 1 s, calidad, `geom Point(4326)` y progresiva estimada).
-- `observations` (detecciones inmutables de IA vinculadas a video, fotograma, modelo y versión).
-- `observation_validations` (decisiones profesionales append-only) + vista `observations_with_status` (`security_invoker = true`).
+---
+
+## 6. Esquema de base de datos (PostgreSQL + PostGIS)
+
+### 6.1 Migraciones aplicadas
+Todas en [`supabase/migrations/`](../supabase/migrations/):
+
+1. [`20261208213000_initial_schema.sql`](../supabase/migrations/20261208213000_initial_schema.sql) — Esquema base PostGIS, RLS, inmutabilidad de originales y append-only.
+2. [`20261208220000_hito_1_1_storage_gps_and_rls_hardening.sql`](../supabase/migrations/20261208220000_hito_1_1_storage_gps_and_rls_hardening.sql) — Buckets `survey-videos` / `survey-gps`, desfase GPX y hardening RLS.
+3. [`20261208231500_hito_1_2_queue_and_segments.sql`](../supabase/migrations/20261208231500_hito_1_2_queue_and_segments.sql) — Cola por tramos, `claim_next_job`, leases, reintentos, cancelación y reprocesamiento.
+4. [`20261209003000_hito_1_3_frames_gps_and_stub_status.sql`](../supabase/migrations/20261209003000_hito_1_3_frames_gps_and_stub_status.sql) — Bucket `survey-frames`, metadatos VFR/rotación, `quality_summary` y `paso_no_implementado`.
+5. [`20261209013000_hito_1_3_fixes_local_cache_and_non_recoverable.sql`](../supabase/migrations/20261209013000_hito_1_3_fixes_local_cache_and_non_recoverable.sql) — Retiro de NMEA, `quality_config`, caché local y `error_no_recuperable`.
+6. [`20261209030000_hito_1_5_results_map_and_validation.sql`](../supabase/migrations/20261209030000_hito_1_5_results_map_and_validation.sql) — Vistas de mapa y validación profesional (`validate_observation`).
+7. [`20261209040000_hito_2_1_routes_milestones_lrs.sql`](../supabase/migrations/20261209040000_hito_2_1_routes_milestones_lrs.sql) — `route_milestones`, ejes de ruta y proyección LRS `project_point_on_route`.
+8. [`20261209050000_hito_2_2_marking_works_and_warranties.sql`](../supabase/migrations/20261209050000_hito_2_2_marking_works_and_warranties.sql) — Trabajos de demarcación, garantías y vinculación automática.
+9. [`20261209060000_hito_2_3_paint_segmentation.sql`](../supabase/migrations/20261209060000_hito_2_3_paint_segmentation.sql) — Métricas de pintura por fotograma y agregados cada 100 m.
+10. [`20261209070000_hito_2_4_timeline_and_comparison.sql`](../supabase/migrations/20261209070000_hito_2_4_timeline_and_comparison.sql) — Línea de tiempo `100 m × fechas` y búsqueda de fotograma cercano.
+11. [`20261209080000_hito_2_5_dataset_tools.sql`](../supabase/migrations/20261209080000_hito_2_5_dataset_tools.sql) — Versiones de dataset COCO, ítems y evaluaciones de modelos.
+12. [`20261209090000_hito_2_6_defensible_reports.sql`](../supabase/migrations/20261209090000_hito_2_6_defensible_reports.sql) — Informes PDF, `survey-reports`, rol `client_reader` y `verify_evidence_hash`.
+13. [`20261209100000_det_real_verify_privacy_and_internal_review.sql`](../supabase/migrations/20261209100000_det_real_verify_privacy_and_internal_review.sql) — Privacidad estricta de `/verificar`, bloqueo `internal_review` y `set_run_license_status`.
+14. [`20261209110000_reference_milestones_and_derivatives.sql`](../supabase/migrations/20261209110000_reference_milestones_and_derivatives.sql) — Calibración por mojones de referencia, `frame_chainage_versions`, `video_derivatives` y `survey-derivatives`.
+
+### 6.2 Tablas y vistas principales (24 tablas y 3 vistas)
+
+| Dominio | Tablas | Propósito |
+| --- | --- | --- |
+| **Multi-tenant y catálogo** | `organizations`, `organization_members`, `indicator_classes` | Aislamiento por organización, roles (`admin`, `validator`, `operator`, `viewer`, `client_reader`) y catálogo extensible de 6 clases. |
+| **Rutas y referencia lineal** | `routes`, `route_milestones` | Catálogo de rutas, geometría de eje `axis_geom` (GeoJSON/KML/GPX) y mojones conocidos sobre la ruta. |
+| **Relevamientos, videos y calibración** | `surveys`, `survey_videos`, `survey_chainage_calibrations`, `survey_reference_milestones`, `video_derivatives` | Relevamientos, capítulos originales inmutables (`sha256`), calibraciones versionadas (`v1`, `v2`…), mojones A/B con captura y copias rotuladas 1080p. |
+| **Cola y fotogramas** | `processing_runs`, `processing_jobs`, `processing_events`, `video_frames`, `frame_chainage_versions` | Corridas, cola transaccional por tramos, log de eventos, fotogramas extraídos e historial versionado de progresivas por fotograma. |
+| **Detecciones y validaciones** | `observations`, `observation_validations` | Detecciones automáticas inmutables y validaciones profesionales append-only. |
+| **Pintura** | `frame_paint_metrics`, `paint_segment_aggregates` | Métricas de continuidad visual por fotograma (máscaras comprimidas `zlib`) y agregación en tramos de 100 m. |
+| **Demarcación y garantías** | `marking_works`, `survey_marking_works` | Obras de pintura, fechas de garantía y vinculación automática con relevamientos coincidentes. |
+| **Datasets y evaluaciones** | `dataset_versions`, `dataset_items`, `model_evaluations` | Versiones de datasets COCO con split por tramo sin fuga y registro histórico de métricas (`mAP`, precisión, recall, IoU). |
+| **Informes defendibles** | `reports`, `report_shares` | Informes PDF versionados (borradores y emitidos inmutables con `SHA-256`) y compartición con lectores del comitente. |
+
+**Vistas SQL (`security_invoker = true`):**
+- `observations_with_status`: combina cada observación con su última validación humana.
+- `observations_map_view`: expone observaciones con su progresiva vigente (incluyendo versiones de `frame_chainage_versions`) para mapa, reproductor y exportación.
+- `marking_works_status_view`: estado calculado de vigencia de garantías (`Vigente`, `Por vencer`, `Vencida`) y cobertura de relevamientos.
+
+---
+
+## 7. Buckets de Supabase Storage
+
+Todos los buckets son **privados** (`public = false`) y están protegidos por políticas RLS por `org_id` / `report_shares`:
+
+| Bucket | Límite por archivo | Tipos MIME permitidos | Qué guarda |
+| --- | --- | --- | --- |
+| **`survey-videos`** | `10 GiB` | `video/mp4`, `video/quicktime`, `application/octet-stream` | Videos originales inmutables (`.MOV`/`.MP4`, incluidos capítulos) subidos vía TUS y protegidos por `SHA-256`. |
+| **`survey-gps`** | `50 MiB` | `application/gpx+xml`, `application/xml`, `text/xml`, `text/plain`, `application/octet-stream` | Archivos `.gpx` paralelos subidos en el Paso 2b o en Carga en lote. |
+| **`survey-frames`** | `50 MiB` | `image/jpeg` | Fotogramas de evidencia de observaciones agrupadas y fotogramas de confirmación de Mojón A/B (nunca fotogramas vacíos). |
+| **`survey-derivatives`** | `10 GiB` | `video/mp4`, `video/quicktime` | Copias derivadas rotuladas en 1080p H.264 generadas por `render_labeled_video` (con subtítulos ASS y `SHA-256` del original). |
+| **`survey-reports`** | `50 MiB` | `application/pdf` | Informes PDF versionados (borradores y versiones finales emitidas) con su `SHA-256` registrado en `reports`. |

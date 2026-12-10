@@ -34,6 +34,6 @@ open http://localhost:3000/login
 - [`docs/DECISIONES.md`](docs/DECISIONES.md) — Registro cronológico de decisiones técnicas, legales y de producto con su motivo.
 - [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) — Estructura del monorepo, stack tecnológico, esquema PostGIS/RLS, pipeline del worker y reglas de integridad.
 - [`docs/PROGRESO.md`](docs/PROGRESO.md) — Bitácora detallada de hitos completados (Etapa 1, Etapa 2, detección real, mojones) y métricas de tests.
-- [`docs/ENTRENAMIENTO.md`](docs/ENTRENAMIENTO.md) — Preparación de RDD2022 y entrenamiento de RF-DETR (ONNX) en Google Colab.
-- [`docs/PRUEBA_MANANA.md`](docs/PRUEBA_MANANA.md) — Guía práctica de pruebas locales y E2E reproducibles paso a paso.
+- [`docs/ENTRENAMIENTO.md`](docs/ENTRENAMIENTO.md) — Preparación de RDD2022, entrenamiento RF-DETR en Colab, aprendizajes y evaluación.
+- [`docs/GUIA_DE_PRUEBA.md`](docs/GUIA_DE_PRUEBA.md) — Guía vigente para levantar local, probar cada módulo con video real y valores normales.
 - [`docs/PENDIENTES_NUBE.md`](docs/PENDIENTES_NUBE.md) — Checklist de despliegue en Supabase Cloud (`sa-east-1`), Vercel y Modal GPU.
