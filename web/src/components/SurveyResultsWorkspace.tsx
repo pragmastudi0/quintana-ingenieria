@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalibrationVersionRow } from "@/components/ChainageReferenceStep";
 import {
   ObservationEvidenceCard,
@@ -33,6 +33,11 @@ import {
 } from "@/lib/review";
 import type { MeasuresResult } from "@/lib/measures";
 import { createClient } from "@/lib/supabase/client";
+import { useSurveyTabNavigate } from "@/components/survey/SurveyTabs";
+import { REVIEW_COUNTS_EVENT, reviewCounts, trackLengthKm, type ReviewCounts } from "@/lib/survey-summary";
+
+/** Parte de la ficha que muestra esta instancia; «all» conserva la pantalla completa. */
+export type ResultsSection = "all" | "summary" | "video" | "deterioros" | "export";
 
 interface SurveyResultsWorkspaceProps {
   surveyId: string;
@@ -57,6 +62,10 @@ interface SurveyResultsWorkspaceProps {
   videoUrlsById?: Record<string, string>;
   /** Medidas estimadas por observación (solo las que tienen referencia confiable). */
   measuresById?: Record<string, MeasuresResult>;
+  /** Parte de la ficha a mostrar (por defecto, todo junto como antes). */
+  section?: ResultsSection;
+  /** Cambia de pestaña en la ficha (botón «Revisar deterioros» del resumen). */
+  onNavigateTab?: (tab: string) => void;
 }
 
 function downloadBlob(filename: string, content: string, mimeType: string) {
@@ -88,7 +97,12 @@ export function SurveyResultsWorkspace({
   confidenceTiers = DEFAULT_TIERS,
   videoUrlsById = {},
   measuresById = {},
+  section = "all",
+  onNavigateTab,
 }: SurveyResultsWorkspaceProps) {
+  const tabNavigate = useSurveyTabNavigate();
+  const navigateTab = onNavigateTab ?? tabNavigate;
+  const show = (part: Exclude<ResultsSection, "all">) => section === "all" || section === part;
   const evidenceRef = useRef<HTMLDivElement | null>(null);
   const [selectedKm, setSelectedKm] = useState<number | null>(null);
   const [runs, setRuns] = useState<ExistingRunRow[]>(initialRuns);
@@ -161,6 +175,26 @@ export function SurveyResultsWorkspace({
   const validatedCount = runObservations.filter(
     (o) => o.validation_status !== "detectado_por_ia",
   ).length;
+
+  // Las pestañas de la ficha son instancias separadas: Deterioros avisa sus conteos
+  // para que Resumen y el contador de la pestaña sigan al día sin recargar.
+  const ownCounts = useMemo(() => reviewCounts(runObservations), [runObservations]);
+  const [liveCounts, setLiveCounts] = useState<ReviewCounts | null>(null);
+  useEffect(() => {
+    if (section !== "deterioros") return;
+    window.dispatchEvent(new CustomEvent(REVIEW_COUNTS_EVENT, { detail: { surveyId, counts: ownCounts } }));
+  }, [section, surveyId, ownCounts]);
+  useEffect(() => {
+    if (section !== "summary") return;
+    const onCounts = (e: Event) => {
+      const d = (e as CustomEvent<{ surveyId: string; counts: ReviewCounts }>).detail;
+      if (d.surveyId === surveyId) setLiveCounts(d.counts);
+    };
+    window.addEventListener(REVIEW_COUNTS_EVENT, onCounts);
+    return () => window.removeEventListener(REVIEW_COUNTS_EVENT, onCounts);
+  }, [section, surveyId]);
+  const counts = liveCounts ?? ownCounts;
+  const kmTraveled = useMemo(() => trackLengthKm(trackGeoJson), [trackGeoJson]);
 
   async function refreshFromSupabase() {
     const supabase = createClient();
@@ -304,14 +338,71 @@ export function SurveyResultsWorkspace({
 
   return (
     <div className="space-y-6">
-      {/* Encabezado de corrida + exportaciones */}
+      {section === "summary" && (
+        <section className="space-y-4">
+          <ul aria-label="Resumen del relevamiento" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { label: "Recorridos", value: kmTraveled !== null ? `${kmTraveled.toFixed(1).replace(".", ",")} km` : "—" },
+              { label: "Deterioros detectados", value: String(counts.total) },
+              { label: "Revisados", value: String(counts.reviewed) },
+              { label: "Para revisar", value: String(counts.pending) },
+            ].map((m) => (
+              <li key={m.label} className="rounded-[var(--radius-lg)] border border-line bg-surface p-4">
+                <p className="text-xs font-medium text-ink-muted">{m.label}</p>
+                <p className="num mt-1 text-2xl font-semibold text-ink">{m.value}</p>
+              </li>
+            ))}
+          </ul>
+          {counts.total > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigateTab("deterioros")}
+                className="inline-flex min-h-11 items-center rounded-[var(--radius-md)] bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-strong"
+              >
+                Revisar deterioros
+              </button>
+              {selectedRun?.is_simulated && (
+                <span className="rounded-full border border-warn/30 bg-warn-soft px-2.5 py-0.5 text-xs font-medium text-warn">
+                  {SIMULATED_RESULT_BANNER}
+                </span>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {section === "export" && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex min-h-11 items-center rounded-[var(--radius-md)] border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-muted"
+          >
+            Descargar planilla de deterioros (CSV)
+          </button>
+          <button
+            type="button"
+            onClick={handleExportGeoJson}
+            className="inline-flex min-h-11 items-center rounded-[var(--radius-md)] border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-muted"
+          >
+            Descargar mapa de deterioros (GeoJSON)
+          </button>
+        </div>
+      )}
+
+      {show("deterioros") && (
       <section className="rounded-2xl border border-[#DFDBD2] bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-semibold text-[#162328]">
-                Resultados y validación · {routeLabel}
-              </h1>
+              {section === "all" ? (
+                <h1 className="text-lg font-semibold text-[#162328]">
+                  Resultados y validación · {routeLabel}
+                </h1>
+              ) : (
+                <h2 className="text-lg font-semibold text-[#162328]">Deterioros</h2>
+              )}
               {selectedRun && (
                 <span className="rounded-full bg-[#0F3D4C] px-2.5 py-0.5 text-xs font-medium text-white">
                   {PROCESSING_STATUS_LABELS[selectedRun.status] ??
@@ -353,6 +444,7 @@ export function SurveyResultsWorkspace({
                 ))}
               </select>
             )}
+            {section === "all" && (<>
             <button
               type="button"
               onClick={handleExportCsv}
@@ -367,6 +459,7 @@ export function SurveyResultsWorkspace({
             >
               Exportar GeoJSON
             </button>
+            </>)}
           </div>
         </div>
 
@@ -436,8 +529,9 @@ export function SurveyResultsWorkspace({
           </div>
         </div>
       </section>
+      )}
 
-      {canValidate && runObservations.length > 0 && (
+      {show("deterioros") && canValidate && runObservations.length > 0 && (
         <ReviewPanel
           observations={runObservations}
           tiers={confidenceTiers}
@@ -456,7 +550,7 @@ export function SurveyResultsWorkspace({
       )}
 
       {/* Reproductor sincronizado con superposición y minimapa */}
-      {videoUrl && (
+      {show("video") && videoUrl && (
         <VideoOverlayPlayer
           videoUrl={videoUrl}
           isDerivativeVideo={isDerivativeVideo}
@@ -474,6 +568,7 @@ export function SurveyResultsWorkspace({
       )}
 
       {/* Mapa MapLibre */}
+      {show("video") && (
       <ResultsMap
         trackGeoJson={trackGeoJson}
         observations={filteredObservations}
@@ -483,9 +578,12 @@ export function SurveyResultsWorkspace({
         selectedKm={selectedKm}
         onSelectKm={setSelectedKm}
       />
+      )}
 
       {/* Lista ordenada por progresiva + Ficha de evidencia y validación */}
+      {(show("deterioros") || section === "video") && (
       <div className="grid gap-6 lg:grid-cols-12">
+        {show("deterioros") && (
         <div className="space-y-2 lg:col-span-5">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
             Observaciones ordenadas por progresiva ({filteredObservations.length})
@@ -534,8 +632,9 @@ export function SurveyResultsWorkspace({
             </ul>
           )}
         </div>
+        )}
 
-        <div ref={evidenceRef} className="scroll-mt-4 lg:col-span-7">
+        <div ref={evidenceRef} className={`scroll-mt-4 ${section === "video" ? "lg:col-span-12" : "lg:col-span-7"}`}>
           <ObservationEvidenceCard
             observation={activeObservation}
             validations={activeValidations}
@@ -546,6 +645,7 @@ export function SurveyResultsWorkspace({
           />
         </div>
       </div>
+      )}
     </div>
   );
 }

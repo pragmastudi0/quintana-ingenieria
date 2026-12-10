@@ -17,6 +17,8 @@ import {
 } from "@/components/ProcessingRunsPanel";
 import { parseGpxText, type ChainageDirection } from "@/lib/chainage";
 import { cellularWarning, useConnectionType } from "@/lib/connection";
+import { formatDate, formatFileSize } from "@/lib/format";
+import { buttonClass } from "@/components/ui/Button";
 import {
   DEFAULT_PAVEMENT_MODEL_NAME,
   DEFAULT_PAVEMENT_MODEL_VERSION,
@@ -80,7 +82,12 @@ export interface ExistingVideoRow {
   /** Hora de grabación leída del archivo (la completa el análisis). */
   recorded_at?: string | null;
   codec?: string | null;
+  /** Fecha de carga (pestaña Archivos). */
+  created_at?: string | null;
 }
+
+/** Parte de la ficha que muestra esta instancia; «all» conserva la pantalla completa. */
+export type UploadSection = "all" | "wizard" | "resumen" | "archivos" | "tecnico";
 
 interface UploadItemState {
   id: string;
@@ -137,6 +144,13 @@ interface SurveyUploadWorkspaceProps {
     direction: SurveyDirection;
     surveyDate: string;
   };
+  /** Parte de la ficha a mostrar (por defecto, todo junto como antes). */
+  section?: UploadSection;
+  /** URL firmada de descarga de cada video original (pestaña Archivos). */
+  videoDownloadUrls?: Record<string, string>;
+  /** URL firmada de descarga del GPX y sus datos de archivo (pestaña Archivos). */
+  gpxDownloadUrl?: string | null;
+  gpxFileInfo?: { sizeBytes: number | null; createdAt: string | null } | null;
 }
 
 function generateUuid(): string {
@@ -175,6 +189,10 @@ export function SurveyUploadWorkspace({
   isAdmin = false,
   routes = [],
   surveyInfo,
+  section = "all",
+  videoDownloadUrls = {},
+  gpxDownloadUrl = null,
+  gpxFileInfo = null,
 }: SurveyUploadWorkspaceProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -249,7 +267,7 @@ export function SurveyUploadWorkspace({
 
   // Asistente del operador (2026-12-10).
   const [view, setView] = useState<"wizard" | "status">(
-    initialStep ? "wizard" : initialRuns.length > 0 ? "status" : "wizard",
+    section === "wizard" || initialStep ? "wizard" : initialRuns.length > 0 ? "status" : "wizard",
   );
   const [step, setStep] = useState<WizardStep>(initialStep ?? 2);
   const [routeId, setRouteId] = useState(surveyInfo?.routeId ?? routes[0]?.id ?? "");
@@ -788,6 +806,11 @@ export function SurveyUploadWorkspace({
       if (Array.isArray(data)) {
         setRuns(data as ExistingRunRow[]);
       }
+      if (section === "wizard") {
+        // Dentro de la ficha: volver a Resumen, donde se ve el avance.
+        router.replace(`/relevamientos/${surveyId}?tab=resumen`);
+        return;
+      }
       setView("status");
       await refreshProcessingState();
     } catch {
@@ -1008,9 +1031,98 @@ export function SurveyUploadWorkspace({
     </span>
   );
 
+  const showMain = section === "all" || section === "wizard" || section === "resumen";
+  const createdAtById = new Map(initialVideos.map((v) => [v.id, v.created_at ?? null]));
+  const currentRunIds = new Set(progress.currentRuns.map((r) => r.id));
+  const labeledFiles = derivatives.filter(
+    (d) => currentRunIds.has(d.run_id) && d.derivative_type === "labeled_1080p_h264",
+  );
+  const labeledInProgress =
+    labeledRequested ||
+    jobs.some(
+      (j) =>
+        currentRunIds.has(j.run_id) &&
+        j.job_type === "render_labeled_video" &&
+        (j.status === "queued" || j.status === "running"),
+    );
+  const canGenerateLabeled = progress.currentRuns.some(
+    (r) => r.status === "revision_pendiente" || r.status === "finalizado",
+  );
+
   return (
     <div className="space-y-6">
-      {view === "status" ? (
+      {section === "archivos" && (
+        <section aria-labelledby="archivos-titulo" className="rounded-[var(--radius-lg)] border border-line bg-surface shadow-sm">
+          <h2 id="archivos-titulo" className="px-5 pt-4 text-base font-semibold text-ink">
+            Archivos del recorrido
+          </h2>
+          <ul aria-label="Archivos del relevamiento" className="divide-y divide-line">
+            {videos.map((v) => (
+              <FileRow
+                key={v.id}
+                kind="Video original"
+                name={v.filename}
+                size={v.fileSizeBytes}
+                date={createdAtById.get(v.id) ?? null}
+                href={v.status === "uploaded" ? (videoDownloadUrls[v.id] ?? null) : null}
+                note={v.status === "uploaded" ? null : "Todavía no terminó de subirse"}
+              />
+            ))}
+            {gpxDisplayName && (
+              <FileRow
+                kind="Recorrido GPS"
+                name={gpxDisplayName}
+                size={gpxFileInfo?.sizeBytes ?? null}
+                date={gpxFileInfo?.createdAt ?? null}
+                href={gpxDownloadUrl}
+              />
+            )}
+            <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-ink-muted">Copia del video con la progresiva escrita en pantalla</p>
+                <p className="font-semibold text-ink">Video con kilometraje</p>
+                {labeledFiles[0] && (
+                  <p className="num text-xs text-ink-muted">
+                    {formatFileSize(labeledFiles[0].file_size_bytes)} · {formatDate(labeledFiles[0].created_at)}
+                  </p>
+                )}
+              </div>
+              {labeledFiles.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {labeledFiles.map((d, i) =>
+                    d.signed_url ? (
+                      <a
+                        key={d.id}
+                        href={d.signed_url}
+                        download={`video-con-km-${i + 1}.mp4`}
+                        aria-label={labeledFiles.length > 1 ? `Descargar Video con kilometraje ${i + 1}` : "Descargar Video con kilometraje"}
+                        className={buttonClass("secondary")}
+                      >
+                        Descargar
+                      </a>
+                    ) : null,
+                  )}
+                </div>
+              ) : labeledInProgress ? (
+                <p role="status" className="text-sm text-ink-muted">Generándose. Puede tardar unos minutos.</p>
+              ) : canGenerateLabeled ? (
+                <button type="button" disabled={busyRunId !== null} onClick={() => void handleRequestLabeled()} className={buttonClass("secondary")}>
+                  Generar
+                </button>
+              ) : (
+                <p className="text-sm text-ink-muted">Disponible cuando termine el análisis.</p>
+              )}
+            </li>
+          </ul>
+          {globalError && (
+            <p role="alert" className="m-5 rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
+              {globalError}
+            </p>
+          )}
+        </section>
+      )}
+
+      {!showMain ? null : view === "status" ? (
         <OperatorProgressPanel
           surveyId={surveyId}
           progress={progress}
@@ -1023,9 +1135,15 @@ export function SurveyUploadWorkspace({
           onNoticeAction={(n) => void handleNoticeAction(n)}
           onCancel={() => void handleCancelCurrent()}
           onEditSteps={() => {
+            if (section === "resumen") {
+              router.push(`/relevamientos/${surveyId}?paso=2`);
+              return;
+            }
             setStep(2);
             setView("wizard");
           }}
+          showLabeled={section !== "resumen"}
+          showResultsLink={section !== "resumen"}
         />
       ) : (
         <div className="space-y-4">
@@ -1282,7 +1400,9 @@ export function SurveyUploadWorkspace({
           {runs.length > 0 && (
             <button
               type="button"
-              onClick={() => setView("status")}
+              onClick={() =>
+                section === "wizard" ? router.push(`/relevamientos/${surveyId}?tab=resumen`) : setView("status")
+              }
               className="text-sm font-medium text-primary hover:underline"
             >
               Ver el estado del análisis
@@ -1291,12 +1411,13 @@ export function SurveyUploadWorkspace({
         </div>
       )}
 
-      {view === "status" && globalError && (
+      {showMain && view === "status" && globalError && (
         <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
           {globalError}
         </p>
       )}
 
+      {(section === "all" || section === "tecnico") && (
       <details
         open={detailsOpen}
         onToggle={(e) => setDetailsOpen(e.currentTarget.open)}
@@ -1473,6 +1594,41 @@ export function SurveyUploadWorkspace({
           />
         </div>
       </details>
+      )}
     </div>
+  );
+}
+
+function FileRow({
+  kind,
+  name,
+  size,
+  date,
+  href,
+  note = null,
+}: {
+  kind: string;
+  name: string;
+  size: number | null;
+  date: string | null;
+  href: string | null;
+  note?: string | null;
+}) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-ink-muted">{kind}</p>
+        <p className="truncate font-semibold text-ink">{name}</p>
+        <p className="num text-xs text-ink-muted">
+          {formatFileSize(size)} · {formatDate(date)}
+          {note ? ` · ${note}` : ""}
+        </p>
+      </div>
+      {href && (
+        <a href={href} download={name} aria-label={`Descargar ${name}`} className={buttonClass("secondary")}>
+          Descargar
+        </a>
+      )}
+    </li>
   );
 }

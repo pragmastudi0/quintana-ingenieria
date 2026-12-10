@@ -1,5 +1,13 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { SurveyResultsWorkspace } from "@/components/SurveyResultsWorkspace";
+import { SurveyTabs, parseSurveyTab } from "@/components/survey/SurveyTabs";
+import { Card, CardTitle } from "@/components/ui/Card";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { StatusChip } from "@/components/ui/StatusChip";
+import { canValidate } from "@/lib/roles";
+import { simpleSurveyStatus } from "@/lib/survey-status";
+import { loadSurveyResults } from "@/lib/survey-results-server";
 import type {
   CalibrationMilestoneRow,
   CalibrationVersionRow,
@@ -28,14 +36,15 @@ export default async function SurveyDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams?: Promise<{ paso?: string }>;
+  searchParams?: Promise<{ paso?: string; tab?: string }>;
 }) {
   if (!isSupabaseConfigured()) {
     redirect("/panel");
   }
 
   const { id } = await params;
-  const pasoParam = Number((await searchParams)?.paso);
+  const query = (await searchParams) ?? {};
+  const pasoParam = Number(query.paso);
   const initialStep =
     pasoParam === 1 || pasoParam === 2 || pasoParam === 3 || pasoParam === 4
       ? pasoParam
@@ -64,7 +73,7 @@ export default async function SurveyDetailPage({
   const { data: videos } = await supabase
     .from("survey_videos")
     .select(
-      "id, chapter_index, recording_group_id, original_filename, file_size_bytes, sha256, duration_seconds, width, height, storage_path, upload_status, recorded_at, codec",
+      "id, chapter_index, recording_group_id, original_filename, file_size_bytes, sha256, duration_seconds, width, height, storage_path, upload_status, recorded_at, codec, created_at",
     )
     .eq("survey_id", survey.id)
     .order("chapter_index", { ascending: true });
@@ -198,111 +207,186 @@ export default async function SurveyDetailPage({
       .eq("org_id", survey.org_id)
       .order("code", { ascending: true }),
   ]);
-  const isAdmin = membership?.role === "admin";
+  const role = membership?.role ?? null;
+  const isAdmin = role === "admin";
+  const routeLabel = route ? `${route.code} · ${route.name}` : "Relevamiento";
+  const status = simpleSurveyStatus({ videos: videos ?? [], runs: runs ?? [] });
+  const direction = (survey.direction === "descendente" ? "descendente" : "ascendente") as ChainageDirection;
+
+  const uploadProps = {
+    orgId: survey.org_id,
+    surveyId: survey.id,
+    initialDirection: direction,
+    initialVideos: (videos ?? []) as ExistingVideoRow[],
+    initialRuns: (runs ?? []) as ExistingRunRow[],
+    initialJobs: (jobs ?? []) as ProcessingJobRow[],
+    initialEvents: (events ?? []) as ProcessingEventRow[],
+    initialCalibrations,
+    initialDerivatives,
+    initialGpsSource: survey.gps_source,
+    initialExternalGpsPath: survey.external_gps_path,
+    initialGpxText,
+    initialPrimaryVideoUrl,
+    initialPrimaryVideoId: firstUploaded?.id ?? null,
+    initialGpsTimeOffsetSeconds: Number(survey.gps_time_offset_seconds ?? 0),
+    initialQualityConfig: (survey.quality_config ?? {}) as SurveyQualityConfig,
+    isAdmin,
+    routes: orgRoutes ?? [],
+    surveyInfo: {
+      routeId: survey.route_id,
+      routeLabel,
+      direction,
+      surveyDate: survey.survey_date,
+    },
+  };
+
+  const header = (
+    <PageHeader
+      back={{ href: "/relevamientos", label: "Relevamientos" }}
+      title={routeLabel}
+      status={<StatusChip status={status.key} label={status.label} tone={status.tone} />}
+      subtitle={
+        <>
+          <span className="capitalize">{survey.direction}</span> · {survey.survey_date}
+          {survey.km_from !== null || survey.km_to !== null ? (
+            <span className="num">
+              {` · Progresiva (km) ${formatChainageLabel(survey.km_from, true).replace(/^km /, "")} → ${formatChainageLabel(survey.km_to, true).replace(/^km /, "")}`}
+            </span>
+          ) : null}
+        </>
+      }
+    />
+  );
+
+  // Asistente: al pedir un paso (?paso=N) o mientras el relevamiento no se procesó.
+  if (initialStep || (runs ?? []).length === 0) {
+    return (
+      <div className="mx-auto max-w-3xl">
+        {header}
+        <SurveyUploadWorkspace {...uploadProps} initialStep={initialStep} section="wizard" />
+      </div>
+    );
+  }
+
+  const results = await loadSurveyResults(supabase, survey, initialGpxText);
+  const resultsProps = {
+    canValidate: canValidate(role),
+    surveyId: survey.id,
+    routeLabel,
+    runs: results.runs,
+    initialObservations: results.observations,
+    initialValidations: results.validations,
+    indicatorClasses: results.indicatorClasses,
+    trackGeoJson: results.trackGeoJson,
+    direction,
+    gpsOffsetSeconds: Number(survey.gps_time_offset_seconds ?? 0),
+    durationSeconds: results.durationSeconds,
+    videoUrl: results.videoUrl,
+    isDerivativeVideo: results.isDerivativeVideo,
+    gpxText: results.gpxText,
+    activeCalibration: results.activeCalibration,
+    confidenceTiers: results.confidenceTiers,
+    videoUrlsById: results.videoUrlsById,
+    measuresById: results.measuresById,
+  };
+
+  // Descargas de la pestaña Archivos (URL firmadas con nombre de archivo).
+  const videoDownloadUrls: Record<string, string> = {};
+  await Promise.all(
+    (videos ?? [])
+      .filter((v) => v.upload_status === "uploaded")
+      .map(async (v) => {
+        const { data } = await supabase.storage
+          .from("survey-videos")
+          .createSignedUrl(v.storage_path, 3600, { download: v.original_filename });
+        if (data?.signedUrl) videoDownloadUrls[v.id] = data.signedUrl;
+      }),
+  );
+  let gpxDownloadUrl: string | null = null;
+  let gpxFileInfo: { sizeBytes: number | null; createdAt: string | null } | null = null;
+  if (survey.external_gps_path) {
+    const slash = survey.external_gps_path.lastIndexOf("/");
+    const folder = survey.external_gps_path.slice(0, slash);
+    const base = survey.external_gps_path.slice(slash + 1);
+    const [{ data: signed }, { data: listed }] = await Promise.all([
+      supabase.storage
+        .from("survey-gps")
+        .createSignedUrl(survey.external_gps_path, 3600, { download: base.replace(/^[0-9a-f-]{36}-/i, "") }),
+      supabase.storage.from("survey-gps").list(folder, { search: base, limit: 1 }),
+    ]);
+    gpxDownloadUrl = signed?.signedUrl ?? null;
+    const obj = listed?.find((o) => o.name === base);
+    gpxFileInfo = {
+      sizeBytes: typeof obj?.metadata?.size === "number" ? obj.metadata.size : initialGpxText ? new Blob([initialGpxText]).size : null,
+      createdAt: obj?.created_at ?? null,
+    };
+  }
+
+  const pendingCount = results.observations.filter((o) => o.validation_status === "detectado_por_ia").length;
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4]">
-      <header className="border-b border-[#E3DFD6] bg-white">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-6 py-4">
-          <div className="text-sm text-[#526066]">
-            <Link href="/panel" className="hover:text-[#0F3D4C]">
-              Panel
-            </Link>{" "}
-            /{" "}
-            <Link href="/relevamientos" className="hover:text-[#0F3D4C]">
-              Relevamientos
-            </Link>{" "}
-            /{" "}
-            <span className="font-medium text-[#162328]">
-              {route ? route.code : "Detalle"}
-            </span>
-          </div>
-          <span className="text-xs text-[#526066]">{user.email}</span>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-4xl space-y-6 px-6 py-8">
-        <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
-          <h1 className="text-xl font-semibold text-[#162328]">
-            {route ? `${route.code} · ${route.name}` : "Relevamiento"}
-          </h1>
-          <p className="mt-1 text-sm text-[#526066]">
-            <span className="capitalize">{survey.direction}</span> · {survey.survey_date}
-            {survey.km_from !== null || survey.km_to !== null
-              ? ` · ${formatChainageLabel(survey.km_from, true)} → ${formatChainageLabel(survey.km_to, true)}`
-              : ""}
-          </p>
-
-          {linkedWorksRows && linkedWorksRows.length > 0 && (
-            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold uppercase tracking-wider text-emerald-950">
-                  Trabajos de demarcación cubiertos ({linkedWorksRows.length})
-                </p>
-                <Link
-                  href="/demarcacion"
-                  className="text-xs font-medium text-[#0F3D4C] hover:underline"
-                >
-                  Ver garantías →
-                </Link>
-              </div>
-              <ul className="mt-2 space-y-1 text-xs text-emerald-950">
-                {linkedWorksRows.map((row, idx) => {
-                  const work = Array.isArray(row.marking_works)
-                    ? row.marking_works[0]
-                    : row.marking_works;
-                  if (!work) return null;
-                  return (
-                    <li key={work.id ?? idx}>
-                      <strong>
-                        {MARKING_TYPE_LABELS[work.marking_type] ??
-                          work.marking_type}
-                      </strong>{" "}
-                      ({work.material}) · km {Number(work.km_from).toFixed(3)} →{" "}
-                      {Number(work.km_to).toFixed(3)} · Garantía hasta{" "}
-                      {work.warranty_ends_at} · {work.responsible}
-                    </li>
-                  );
-                })}
-              </ul>
+    <div className="mx-auto max-w-6xl">
+      {header}
+      <SurveyTabs
+        surveyId={survey.id}
+        initialTab={parseSurveyTab(query.tab)}
+        pendingCount={pendingCount}
+        panes={{
+          resumen: (
+            <div className="space-y-6">
+              <SurveyResultsWorkspace {...resultsProps} section="summary" />
+              <SurveyUploadWorkspace {...uploadProps} section="resumen" />
+              {linkedWorksRows && linkedWorksRows.length > 0 && (
+                <Card>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle>Trabajos de demarcación cubiertos ({linkedWorksRows.length})</CardTitle>
+                    <Link href="/demarcacion" className="text-sm font-semibold text-primary hover:underline">
+                      Ver garantías
+                    </Link>
+                  </div>
+                  <ul className="mt-3 space-y-1 text-sm text-ink">
+                    {linkedWorksRows.map((row, idx) => {
+                      const work = Array.isArray(row.marking_works) ? row.marking_works[0] : row.marking_works;
+                      if (!work) return null;
+                      return (
+                        <li key={work.id ?? idx}>
+                          <strong>{MARKING_TYPE_LABELS[work.marking_type] ?? work.marking_type}</strong> ({work.material}) ·{" "}
+                          <span className="num">
+                            Progresiva (km) {Number(work.km_from).toFixed(3).replace(".", ",")} →{" "}
+                            {Number(work.km_to).toFixed(3).replace(".", ",")}
+                          </span>{" "}
+                          · Garantía hasta {work.warranty_ends_at} · {work.responsible}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </Card>
+              )}
             </div>
-          )}
-        </section>
-
-        <SurveyUploadWorkspace
-          orgId={survey.org_id}
-          surveyId={survey.id}
-          initialDirection={
-            (survey.direction === "descendente"
-              ? "descendente"
-              : "ascendente") as ChainageDirection
-          }
-          initialVideos={(videos ?? []) as ExistingVideoRow[]}
-          initialRuns={(runs ?? []) as ExistingRunRow[]}
-          initialJobs={(jobs ?? []) as ProcessingJobRow[]}
-          initialEvents={(events ?? []) as ProcessingEventRow[]}
-          initialCalibrations={initialCalibrations}
-          initialDerivatives={initialDerivatives}
-          initialGpsSource={survey.gps_source}
-          initialExternalGpsPath={survey.external_gps_path}
-          initialGpxText={initialGpxText}
-          initialPrimaryVideoUrl={initialPrimaryVideoUrl}
-          initialPrimaryVideoId={firstUploaded?.id ?? null}
-          initialGpsTimeOffsetSeconds={Number(survey.gps_time_offset_seconds ?? 0)}
-          initialQualityConfig={
-            (survey.quality_config ?? {}) as SurveyQualityConfig
-          }
-          initialStep={initialStep}
-          isAdmin={isAdmin}
-          routes={orgRoutes ?? []}
-          surveyInfo={{
-            routeId: survey.route_id,
-            routeLabel: route ? `${route.code} · ${route.name}` : "Ruta",
-            direction: survey.direction === "descendente" ? "descendente" : "ascendente",
-            surveyDate: survey.survey_date,
-          }}
-        />
-      </main>
+          ),
+          video: <SurveyResultsWorkspace {...resultsProps} section="video" />,
+          deterioros: <SurveyResultsWorkspace {...resultsProps} section="deterioros" />,
+          archivos: (
+            <div className="space-y-6">
+              <SurveyUploadWorkspace
+                {...uploadProps}
+                section="archivos"
+                videoDownloadUrls={videoDownloadUrls}
+                gpxDownloadUrl={gpxDownloadUrl}
+                gpxFileInfo={gpxFileInfo}
+              />
+              <Card>
+                <CardTitle>Deterioros detectados</CardTitle>
+                <p className="mt-1 mb-3 text-sm text-ink-muted">
+                  Planilla para Excel y mapa para programas de mapas (SIG), con todos los deterioros del análisis.
+                </p>
+                <SurveyResultsWorkspace {...resultsProps} section="export" />
+              </Card>
+            </div>
+          ),
+          tecnico: <SurveyUploadWorkspace {...uploadProps} section="tecnico" />,
+        }}
+      />
     </div>
   );
 }

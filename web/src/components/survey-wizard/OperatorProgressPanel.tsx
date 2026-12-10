@@ -80,6 +80,8 @@ export function OperatorProgressPanel({
   onNoticeAction,
   onCancel,
   onEditSteps,
+  showLabeled = true,
+  showResultsLink = true,
 }: {
   surveyId: string;
   progress: OperatorProgress;
@@ -92,6 +94,10 @@ export function OperatorProgressPanel({
   onNoticeAction: (notice: OperatorNotice) => void;
   onCancel: () => void;
   onEditSteps: () => void;
+  /** En la ficha con pestañas el video con kilometraje vive en «Archivos». */
+  showLabeled?: boolean;
+  /** En la ficha con pestañas el acceso a los deterioros lo da el resumen. */
+  showResultsLink?: boolean;
 }) {
   const { stage, pct } = progress;
   const isDone = stage === "listo";
@@ -126,12 +132,14 @@ export function OperatorProgressPanel({
               ? "Listo: no se detectaron deterioros en este recorrido."
               : `Listo: ${n} ${n === 1 ? "deterioro" : "deterioros"} para revisar`}
           </h2>
+          {showResultsLink && (
           <Link
             href={`/relevamientos/${surveyId}/resultados`}
             className="inline-block rounded-[var(--radius-lg)] bg-primary px-8 py-3.5 text-base font-semibold text-white shadow-sm hover:bg-primary-strong"
           >
             Ver resultados
           </Link>
+          )}
         </div>
       ) : (
         <div>
@@ -196,7 +204,7 @@ export function OperatorProgressPanel({
         onAction={onNoticeAction}
       />
 
-      {isDone && (
+      {isDone && showLabeled && (
         <div className="rounded-[var(--radius-lg)] border border-line bg-surface-muted px-4 py-3 text-sm">
           {labeledReady.length > 0 ? (
             <div className="flex flex-wrap items-center gap-3">
