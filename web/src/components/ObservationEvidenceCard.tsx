@@ -29,6 +29,8 @@ interface ObservationEvidenceCardProps {
     validatedSeverity: string | null;
     technicalNote: string | null;
   }) => Promise<void>;
+  /** Auditoría A-03: solo validator o admin validan (la base también lo exige). */
+  canValidate?: boolean;
 }
 
 export function ObservationEvidenceCard({
@@ -36,6 +38,7 @@ export function ObservationEvidenceCard({
   validations,
   indicatorClasses,
   onValidate,
+  canValidate = true,
 }: ObservationEvidenceCardProps) {
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [decision, setDecision] = useState<"confirmado" | "corregido" | "rechazado">(
@@ -228,6 +231,11 @@ export function ObservationEvidenceCard({
       <p className="text-[11px] text-[#526066]">{PRODUCT_LIMITATIONS_TEXT}</p>
 
       {/* Bandeja de validación */}
+      {!canValidate ? (
+        <p className="border-t border-[#EAE6DC] pt-3 text-xs text-[#526066]">
+          Solo un validador o un administrador de la organización puede validar observaciones.
+        </p>
+      ) : (
       <form
         onSubmit={handleSubmit}
         className="space-y-3 border-t border-[#EAE6DC] pt-3"
@@ -334,6 +342,7 @@ export function ObservationEvidenceCard({
           {isSaving ? "Registrando validación..." : "Guardar validación"}
         </button>
       </form>
+      )}
 
       {/* Historial inmutable */}
       {validations.length > 0 && (

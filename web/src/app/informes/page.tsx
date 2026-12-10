@@ -26,6 +26,7 @@ export default async function InformesPage() {
 
   const activeMembership = memberships?.[0] ?? null;
   const isClientReader = activeMembership?.role === "client_reader";
+  const canManage = activeMembership?.role === "admin";
   const orgId = activeMembership?.org_id ?? "";
 
   const { data: routes } = isClientReader
@@ -94,6 +95,7 @@ export default async function InformesPage() {
         <ReportsListClient
           orgId={orgId}
           isClientReader={isClientReader}
+          canManage={canManage}
           routes={routes ?? []}
           markingWorks={markingWorks ?? []}
           reports={enrichedReports}

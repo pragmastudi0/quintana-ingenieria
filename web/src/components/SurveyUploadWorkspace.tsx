@@ -36,6 +36,12 @@ import {
   readMp4CreationTimeMs,
   sortAndAssignChapters,
 } from "@/lib/video-files";
+import {
+  buildGpxStoragePath,
+  buildSurveyVideoInsert,
+  GPX_UPLOAD_OPTIONS,
+  SURVEY_VIDEO_UPLOADED_UPDATE,
+} from "@/lib/upload-rows";
 
 export interface ExistingVideoRow {
   id: string;
@@ -335,11 +341,7 @@ export function SurveyUploadWorkspace({
     );
   }
 
-  async function startTusUploadForItem(
-    item: UploadItemState,
-    file: File,
-    meta: { durationSeconds: number | null; width: number | null; height: number | null },
-  ) {
+  async function startTusUploadForItem(item: UploadItemState, file: File) {
     const supabase = createClient();
     const {
       data: { session },
@@ -374,12 +376,7 @@ export function SurveyUploadWorkspace({
         handlesRef.current.delete(item.id);
         const { error: updateError } = await supabase
           .from("survey_videos")
-          .update({
-            upload_status: "uploaded",
-            duration_seconds: meta.durationSeconds,
-            width: meta.width,
-            height: meta.height,
-          })
+          .update(SURVEY_VIDEO_UPLOADED_UPDATE)
           .eq("id", item.id);
 
         if (updateError) {
@@ -455,7 +452,7 @@ export function SurveyUploadWorkspace({
             width: meta.width ?? resumableExisting.width,
             height: meta.height ?? resumableExisting.height,
           });
-          await startTusUploadForItem(resumableExisting, entry.file, meta);
+          await startTusUploadForItem(resumableExisting, entry.file);
           continue;
         }
 
@@ -469,23 +466,18 @@ export function SurveyUploadWorkspace({
 
         const { error: insertError } = await supabase
           .from("survey_videos")
-          .insert({
-            id: videoId,
-            org_id: orgId,
-            survey_id: surveyId,
-            chapter_index: entry.chapterIndex,
-            recording_group_id: entry.recordingGroupId,
-            storage_bucket: "survey-videos",
-            storage_path: storagePath,
-            original_filename: entry.file.name,
-            file_size_bytes: entry.file.size,
-            mime_type: entry.file.type || "video/mp4",
-            duration_seconds: meta.durationSeconds,
-            width: meta.width,
-            height: meta.height,
-            upload_status: "uploading",
-            uploaded_by: user.id,
-          });
+          .insert(
+            buildSurveyVideoInsert({
+              id: videoId,
+              orgId,
+              surveyId,
+              chapterIndex: entry.chapterIndex,
+              recordingGroupId: entry.recordingGroupId,
+              storagePath,
+              file: entry.file,
+              uploadedBy: user.id,
+            }),
+          );
 
         if (insertError) {
           setGlobalError(
@@ -513,7 +505,7 @@ export function SurveyUploadWorkspace({
         localFilesRef.current.set(videoId, entry.file);
         currentVideos = [...currentVideos, newItem];
         setVideos((prev) => [...prev, newItem]);
-        await startTusUploadForItem(newItem, entry.file, meta);
+        await startTusUploadForItem(newItem, entry.file);
       }
     } catch (err) {
       const msg =
@@ -542,11 +534,7 @@ export function SurveyUploadWorkspace({
       return;
     }
 
-    await startTusUploadForItem(item, file, {
-      durationSeconds: item.durationSeconds,
-      width: item.width,
-      height: item.height,
-    });
+    await startTusUploadForItem(item, file);
   }
 
   async function handleGpsFileSelected(file: File | null) {
@@ -557,13 +545,12 @@ export function SurveyUploadWorkspace({
 
     try {
       const supabase = createClient();
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const storagePath = `${orgId}/${surveyId}/${safeName}`;
+      const storagePath = buildGpxStoragePath(orgId, surveyId, file.name);
       const nextSource = "gpx";
 
       const { error: uploadError } = await supabase.storage
         .from("survey-gps")
-        .upload(storagePath, file, { upsert: true });
+        .upload(storagePath, file, GPX_UPLOAD_OPTIONS);
       if (uploadError) {
         setGlobalError(`No se pudo subir el archivo GPS: ${uploadError.message}`);
         return;

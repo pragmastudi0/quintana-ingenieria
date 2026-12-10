@@ -147,7 +147,8 @@ select throws_ok($$delete from public.survey_videos where id = '55555555-5555-55
 select throws_ok($$update public.survey_videos set sha256 = 'otro-hash' where id = '55555555-5555-5555-5555-555555555551'$$, null, null, 'user A dueño no puede cambiar sha256 ya fijado');
 select throws_ok($$update public.survey_videos set storage_path = 'otro/path.mp4' where id = '55555555-5555-5555-5555-555555555551'$$, null, null, 'user A dueño no puede cambiar storage_path');
 select throws_ok($$update public.survey_videos set original_filename = 'otro.mp4' where id = '55555555-5555-5555-5555-555555555551'$$, null, null, 'user A dueño no puede cambiar original_filename');
-select lives_ok($$update public.survey_videos set upload_status = 'uploaded', duration_seconds = 612.5 where id = '55555555-5555-5555-5555-555555555553'$$, 'user A puede completar estado y duración al terminar la carga');
+-- Auditoría A-01: la duración la escribe el worker (probe); el cliente solo marca el fin de la subida.
+select lives_ok($$update public.survey_videos set upload_status = 'uploaded' where id = '55555555-5555-5555-5555-555555555553'$$, 'user A puede completar estado y duración al terminar la carga');
 
 -- ---------------------------------------------------------------------------
 -- 4. Vista observations_with_status: "detectado_por_ia" y última validación
@@ -164,8 +165,13 @@ select is(
 );
 
 -- Primera validación: corregido a bache / alta
+-- Auditoría A-02: las validaciones ya no se insertan directo como usuario; el servidor fija validated_at.
+reset role;
+set local role service_role;
 insert into public.observation_validations (id, org_id, observation_id, decision, validated_class_code, validated_severity, technical_note, validated_by, validated_at)
 values ('aaaa2222-2222-2222-2222-222222222221', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '99999999-9999-9999-9999-999999999991', 'corregido', 'bache', 'alta', 'Primera revisión', '11111111-1111-1111-1111-111111111111', now() - interval '5 minutes');
+reset role;
+set local role authenticated;
 
 select is(
   (select validation_status from public.observations_with_status where id = '99999999-9999-9999-9999-999999999991'),
@@ -178,8 +184,13 @@ select throws_ok($$update public.observation_validations set technical_note = 'e
 select throws_ok($$delete from public.observation_validations where id = 'aaaa2222-2222-2222-2222-222222222221'$$, null, null, 'user A dueño no puede DELETE observation_validations');
 
 -- Segunda validación más reciente: confirmado con severidad media
+-- Auditoría A-02: las validaciones ya no se insertan directo como usuario; el servidor fija validated_at.
+reset role;
+set local role service_role;
 insert into public.observation_validations (id, org_id, observation_id, decision, validated_class_code, validated_severity, technical_note, validated_by, validated_at)
 values ('aaaa2222-2222-2222-2222-222222222222', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '99999999-9999-9999-9999-999999999991', 'confirmado', 'bache', 'media', 'Revisión final', '11111111-1111-1111-1111-111111111111', now());
+reset role;
+set local role authenticated;
 
 select is((select count(*)::int from public.observations_with_status where id = '99999999-9999-9999-9999-999999999991'), 1, 'vista devuelve una sola fila por observación');
 select is((select validation_status from public.observations_with_status where id = '99999999-9999-9999-9999-999999999991'), 'confirmado', 'vista devuelve la última decisión profesional');

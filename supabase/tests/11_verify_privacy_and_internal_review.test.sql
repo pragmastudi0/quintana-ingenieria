@@ -54,6 +54,8 @@ begin
   insert into public.video_frames (id, org_id, survey_id, video_id, run_id, frame_index, timestamp_ms, survey_timestamp_ms, storage_path, sha256, is_uploaded_evidence, chainage_km, position_confidence, captured_at) values
     (v_frame_rev, v_org_a, v_survey_rev, v_video_rev, v_run_rev, 1000, 1000, 1000, 'org/s/f_priv.jpg', repeat('b', 64), true, 12.345, 'B', '2026-07-01T14:00:01Z');
 
+  -- Auditoría C-01: un informe emitido solo se crea dentro de emit_report; el fixture usa la misma marca de sesión.
+  perform set_config('app.emit_report_id', v_rep_emitted::text, true);
   insert into public.reports (id, org_id, route_id, direction, date_from, date_to, title, client_name, scope_text, status, version_number, pdf_storage_path, pdf_sha256, contains_simulated, created_by, emitted_at) values
     (v_rep_rev, v_org_a, v_route_a, 'ascendente', '2026-06-15', '2026-07-15', 'Informe Confidencial Puente km 12', 'Vialidad Provincial Secreta', 'Tramo sensible', 'borrador', null, null, null, false, v_admin_a, null),
     (v_rep_emitted, v_org_a, v_route_a, 'ascendente', '2026-04-15', '2026-05-15', 'Informe Emitido Secreto', 'Cliente Reservado', 'Alcance reservado', 'emitido', 3, 'org/rep/secreto-v3.pdf', repeat('c', 64), false, v_admin_a, '2026-05-20T10:30:00Z');
@@ -124,13 +126,20 @@ select is(
   'get_report_evidence_bundle marca contains_internal_review=true'
 );
 
+-- Auditoría C-01: emit_report solo lo ejecuta el servidor (service_role) con el actor y el PDF guardado.
+reset role;
+set local role service_role;
+insert into storage.objects (bucket_id, name) values
+  ('survey-reports', '6aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/69999999-9999-9999-9999-999999999901/v4.pdf');
 select throws_matching(
-  $$select public.emit_report('69999999-9999-9999-9999-999999999901'::uuid, 'org/rep/blocked.pdf', repeat('e', 64), '{}'::jsonb)$$,
+  $$select public.emit_report('69999999-9999-9999-9999-999999999901'::uuid, '61111111-1111-1111-1111-111111111111'::uuid, '6aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/69999999-9999-9999-9999-999999999901/v4.pdf', repeat('e', 64), '{}'::jsonb)$$,
   'internal_review',
   'emit_report bloquea emisión final mientras exista corrida internal_review'
 );
 
 -- Usuario de Org B no puede cambiar license_status de Org A
+reset role;
+set local role authenticated;
 select set_config('request.jwt.claim.sub', '62222222-2222-2222-2222-222222222222', true);
 select throws_ok(
   $$select public.set_run_license_status('67777777-7777-7777-7777-777777777761'::uuid, 'verified')$$,
@@ -153,9 +162,11 @@ select is(
   'contains_internal_review pasa a false tras aprobar licencia'
 );
 
+reset role;
+set local role service_role;
 do $$
 begin
-  perform public.emit_report('69999999-9999-9999-9999-999999999901'::uuid, 'org/rep/released.pdf', repeat('e', 64), '{}'::jsonb);
+  perform public.emit_report('69999999-9999-9999-9999-999999999901'::uuid, '61111111-1111-1111-1111-111111111111'::uuid, '6aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/69999999-9999-9999-9999-999999999901/v4.pdf', repeat('e', 64), '{}'::jsonb);
 end;
 $$;
 

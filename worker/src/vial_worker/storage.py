@@ -26,8 +26,11 @@ class CachedVideo:
     cache_hit: bool
 
 
-def _cache_file_path(cache_dir: Path, sha256: str) -> Path:
-    return cache_dir / f"{sha256}.video"
+def _cache_file_path(cache_dir: Path, video_id: str, sha256: str) -> Path:
+    # Auditoría A-10: la caché se indexa por video y sha. Un sha declarado por otro video
+    # (otra organización) nunca reutiliza este archivo.
+    safe_video = "".join(c if c.isalnum() or c in "-_" else "_" for c in video_id)
+    return cache_dir / f"{safe_video}-{sha256}.video"
 
 
 def _gps_cache_file_path(cache_dir: Path, run_id: str) -> Path:
@@ -68,7 +71,7 @@ def download_and_hash_video(
     cache_root.mkdir(parents=True, exist_ok=True)
 
     if expected_sha256:
-        cached = _cache_file_path(cache_root, expected_sha256)
+        cached = _cache_file_path(cache_root, video_id, expected_sha256)
         if cached.is_file() and cached.stat().st_size > 0:
             return CachedVideo(
                 path=cached,
@@ -114,7 +117,7 @@ def download_and_hash_video(
                 f"SHA-256 descargado ({digest}) no coincide con el registrado ({expected_sha256})"
             )
 
-        final_path = _cache_file_path(cache_root, digest)
+        final_path = _cache_file_path(cache_root, video_id, digest)
         if final_path.exists():
             part_path.unlink(missing_ok=True)
         else:
@@ -222,8 +225,8 @@ def cleanup_video_cache(
         return 0
 
     removed = 0
-    if sha256:
-        target = _cache_file_path(cache_root, sha256)
+    if sha256 and video_id:
+        target = _cache_file_path(cache_root, video_id, sha256)
         if target.exists():
             target.unlink(missing_ok=True)
             removed += 1

@@ -22,11 +22,6 @@ export default async function ReportDetailPage({
     redirect("/login");
   }
 
-  const { data: memberships } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("user_id", user.id);
-  const isClientReader = memberships?.[0]?.role === "client_reader";
 
   const { data: reportMeta } = await supabase
     .from("reports")
@@ -44,6 +39,17 @@ export default async function ReportDetailPage({
   }
 
   const bundle = bundleRaw as ReportEvidenceBundle;
+
+  // Rol en la organización DEL INFORME (no la primera membresía): auditoría A-03 / B-10.
+  const { data: membership } = await supabase
+    .from("organization_members")
+    .select("role")
+    .eq("user_id", user.id)
+    .eq("org_id", bundle.report.org_id)
+    .maybeSingle();
+  const role = (membership as { role?: string } | null)?.role ?? "client_reader";
+  const isClientReader = role === "client_reader";
+  const canManage = role === "admin";
 
   return (
     <div className="min-h-screen bg-[#F8F7F4]">
@@ -74,6 +80,7 @@ export default async function ReportDetailPage({
         <ReportDetailClient
           bundle={bundle}
           isClientReader={isClientReader}
+          canManage={canManage}
           pdfSha256={reportMeta?.pdf_sha256 ?? null}
         />
       </main>

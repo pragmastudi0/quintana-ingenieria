@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BatchUploadWorkspace } from "@/components/BatchUploadWorkspace";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { canManageCatalogAndReports, getOrgRole } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,8 @@ export default async function BatchUploadPage() {
   if (!org) {
     redirect("/panel");
   }
+
+  const role = await getOrgRole(supabase, user.id, org.id);
 
   const { data: routes } = await supabase
     .from("routes")
@@ -59,6 +62,7 @@ export default async function BatchUploadPage() {
           orgId={org.id}
           orgName={org.name}
           routes={routes ?? []}
+          canCreateRoutes={canManageCatalogAndReports(role)}
         />
       </main>
     </div>

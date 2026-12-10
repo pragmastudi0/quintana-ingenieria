@@ -11,12 +11,15 @@ import {
 interface ReportDetailClientProps {
   bundle: ReportEvidenceBundle;
   isClientReader: boolean;
+  /** Auditoría A-03: solo el admin de la organización edita, emite y comparte. */
+  canManage: boolean;
   pdfSha256: string | null;
 }
 
 export function ReportDetailClient({
   bundle,
   isClientReader,
+  canManage,
   pdfSha256,
 }: ReportDetailClientProps) {
   const router = useRouter();
@@ -35,7 +38,7 @@ export function ReportDetailClient({
 
   async function handleSaveDraft(e: React.FormEvent) {
     e.preventDefault();
-    if (isEmitted || isClientReader) return;
+    if (isEmitted || isClientReader || !canManage) return;
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -88,7 +91,7 @@ export function ReportDetailClient({
 
   async function handleShare(e: React.FormEvent) {
     e.preventDefault();
-    if (!shareEmail.trim() || isClientReader) return;
+    if (!shareEmail.trim() || isClientReader || !canManage || !isEmitted) return;
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -98,13 +101,12 @@ export function ReportDetailClient({
         p_report_id: bundle.report.id,
         p_email: shareEmail.trim(),
       });
-      if (error) throw new Error(error.message);
+      // Auditoría M-02: mensaje genérico, sin revelar si el email existe.
+      if (error) throw new Error("share_failed");
       setStatusMsg(`Informe compartido con ${shareEmail.trim()} (solo lectura).`);
       setShareEmail("");
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "No se pudo compartir el informe",
-      );
+    } catch {
+      setErrorMsg("No se pudo compartir el informe.");
     } finally {
       setBusy(false);
     }
@@ -172,7 +174,7 @@ export function ReportDetailClient({
             >
               Descargar PDF ({isEmitted ? `v${bundle.report.version_number}` : "borrador"})
             </a>
-            {!isClientReader && !isEmitted && (
+            {canManage && !isEmitted && (
               <button
                 type="button"
                 disabled={busy || hasSimulated || hasInternalReview}
@@ -192,7 +194,7 @@ export function ReportDetailClient({
           </div>
         </div>
 
-        {!isClientReader && !isEmitted && (
+        {canManage && !isEmitted && (
           <form onSubmit={handleSaveDraft} className="space-y-3 border-t border-[#ECE8DF] pt-4">
             <div className="grid gap-3 md:grid-cols-2">
               <div>
@@ -240,7 +242,7 @@ export function ReportDetailClient({
         )}
       </section>
 
-      {!isClientReader && (
+      {canManage && isEmitted && (
         <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6 space-y-3">
           <h2 className="text-sm font-semibold text-[#162328]">
             Compartir con lector del comitente (solo lectura)

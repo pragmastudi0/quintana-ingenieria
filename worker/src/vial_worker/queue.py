@@ -10,6 +10,8 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
+from vial_worker.storage import NonRecoverableStorageError
+
 
 def _json_default(value: Any) -> Any:
     if isinstance(value, Decimal):
@@ -350,6 +352,43 @@ class QueueClient:
                 if existing != sha256:
                     raise ValueError(
                         f"El hash calculado ({sha256}) difiere del original inmutable ({existing})"
+                    )
+            conn.commit()
+            return existing
+
+    def record_gps_sha256(self, survey_id: UUID | str, storage_path: str, sha256: str) -> str:
+        """Auditoría B-03: registra el SHA-256 del GPX vinculado o verifica que coincida.
+
+        Falla de forma no recuperable si el relevamiento ya no apunta a ese GPX o si el
+        archivo descargado no es el registrado.
+        """
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "select external_gps_path, external_gps_sha256 from public.surveys "
+                    "where id = %s::uuid for update",
+                    (str(survey_id),),
+                )
+                row = cur.fetchone()
+                if not row:
+                    raise RuntimeError(f"Relevamiento {survey_id} no encontrado")
+                if row["external_gps_path"] != storage_path:
+                    raise NonRecoverableStorageError(
+                        "El GPX vinculado al relevamiento cambió durante el procesamiento "
+                        f"({row['external_gps_path']} ≠ {storage_path})."
+                    )
+                existing = row["external_gps_sha256"]
+                if existing is None:
+                    cur.execute(
+                        "update public.surveys set external_gps_sha256 = %s where id = %s::uuid",
+                        (sha256, str(survey_id)),
+                    )
+                    conn.commit()
+                    return sha256
+                if existing != sha256:
+                    raise NonRecoverableStorageError(
+                        f"El GPX descargado (SHA-256 {sha256}) no coincide con el registrado "
+                        f"({existing})."
                     )
             conn.commit()
             return existing

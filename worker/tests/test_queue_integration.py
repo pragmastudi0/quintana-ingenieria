@@ -130,6 +130,11 @@ def _cleanup_fixture(db_url: str, fx: FixtureIds) -> None:
                 "alter table public.survey_videos "
                 "disable trigger trg_survey_videos_immutable"
             )
+            # Auditoría B-13: video_frames también es de solo inserción.
+            cur.execute(
+                "alter table public.video_frames "
+                "disable trigger trg_video_frames_immutable"
+            )
             cur.execute(
                 "delete from public.observation_validations where org_id = %s",
                 (fx.org_id,),
@@ -151,6 +156,10 @@ def _cleanup_fixture(db_url: str, fx: FixtureIds) -> None:
             cur.execute(
                 "alter table public.survey_videos "
                 "enable trigger trg_survey_videos_immutable"
+            )
+            cur.execute(
+                "alter table public.video_frames "
+                "enable trigger trg_video_frames_immutable"
             )
             cur.execute(
                 "alter table public.observations "
@@ -500,7 +509,7 @@ def test_segment_decimal_roundtrip_with_handlers(tmp_path: Path, monkeypatch) ->
         assert proc.returncode == 0, proc.stderr
 
         real_sha = hashlib.sha256(raw_video.read_bytes()).hexdigest()
-        cached_file = tmp_path / f"{real_sha}.video"
+        cached_file = tmp_path / f"{fx.video_id}-{real_sha}.video"
         raw_video.replace(cached_file)
 
         q = QueueClient(DATABASE_URL)
@@ -755,7 +764,7 @@ def test_detect_defects_persists_onnx_threshold_and_falls_back_to_mock(
         real_sha = hashlib.sha256(raw_video.read_bytes()).hexdigest()
         backup_video = tmp_path / "backup_src.mp4"
         shutil.copy2(raw_video, backup_video)
-        raw_video.replace(tmp_path / f"{real_sha}.video")
+        raw_video.replace(tmp_path / f"{fx.video_id}-{real_sha}.video")
 
         q = QueueClient(DATABASE_URL)
         q.record_video_sha256(fx.video_id, real_sha)
@@ -825,7 +834,7 @@ def test_detect_defects_persists_onnx_threshold_and_falls_back_to_mock(
         handle_detect_defects(j_det_1, q, settings_real, lambda: False)
 
         # 2) Corrida pidiendo modelo real pero sin .onnx -> fallback a mock con aviso
-        shutil.copy2(backup_video, tmp_path / f"{real_sha}.video")
+        shutil.copy2(backup_video, tmp_path / f"{fx.video_id}-{real_sha}.video")
         run_fb = _enqueue_as_user(
             DATABASE_URL,
             fx,
@@ -974,7 +983,7 @@ def test_detect_defects_with_invalid_metadata_fails_run_non_recoverable(
         )
         assert proc.returncode == 0, proc.stderr
         real_sha = hashlib.sha256(raw_video.read_bytes()).hexdigest()
-        raw_video.replace(tmp_path / f"{real_sha}.video")
+        raw_video.replace(tmp_path / f"{fx.video_id}-{real_sha}.video")
 
         q = QueueClient(DATABASE_URL)
         q.record_video_sha256(fx.video_id, real_sha)

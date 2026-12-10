@@ -14,6 +14,7 @@ import type {
   TrackLineGeoJson,
 } from "@/lib/export";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { canValidate, getOrgRole } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +49,8 @@ export default async function SurveyResultsPage({
   if (!survey) {
     notFound();
   }
+
+  const role = await getOrgRole(supabase, user.id, survey.org_id);
 
   const [
     { data: runs },
@@ -205,6 +208,7 @@ export default async function SurveyResultsPage({
 
       <main className="mx-auto max-w-6xl px-6 py-8">
         <SurveyResultsWorkspace
+          canValidate={canValidate(role)}
           surveyId={survey.id}
           routeLabel={routeLabel}
           runs={(runs ?? []) as ExistingRunRow[]}

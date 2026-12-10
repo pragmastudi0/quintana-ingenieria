@@ -34,8 +34,13 @@ import {
   formatDuration,
   readBrowserVideoMetadata,
   readMp4CreationTimeMs,
-  sanitizeFilename,
 } from "@/lib/video-files";
+import {
+  buildGpxStoragePath,
+  buildSurveyVideoInsert,
+  GPX_UPLOAD_OPTIONS,
+  SURVEY_VIDEO_UPLOADED_UPDATE,
+} from "@/lib/upload-rows";
 
 interface LoadedGpxFile extends BatchGpxMeta {
   file: File;
@@ -67,6 +72,8 @@ interface BatchUploadWorkspaceProps {
   orgId: string;
   orgName: string;
   routes: RouteOption[];
+  /** Auditoría A-03: crear rutas (catálogo) es exclusivo del admin. */
+  canCreateRoutes?: boolean;
 }
 
 const MATCH_BADGES: Record<PairMatchMethod, string> = {
@@ -99,9 +106,10 @@ export function BatchUploadWorkspace({
   orgId,
   orgName,
   routes,
+  canCreateRoutes = false,
 }: BatchUploadWorkspaceProps) {
   const [routeMode, setRouteMode] = useState<"existing" | "new">(
-    routes.length > 0 ? "existing" : "new",
+    routes.length > 0 || !canCreateRoutes ? "existing" : "new",
   );
   const [selectedRouteId, setSelectedRouteId] = useState(routes[0]?.id ?? "");
   const [newRouteCode, setNewRouteCode] = useState("");
@@ -241,7 +249,7 @@ export function BatchUploadWorkspace({
       }
 
       let routeId = selectedRouteId;
-      if (routeMode === "new") {
+      if (routeMode === "new" && canCreateRoutes) {
         const cleanCode = newRouteCode.trim().toUpperCase();
         const cleanName = newRouteName.trim();
         if (!cleanCode || !cleanName) {
@@ -305,11 +313,10 @@ export function BatchUploadWorkspace({
           let externalGpsPath: string | null = null;
           if (gpxItem) {
             updateRow(row.videoKey, { statusLabel: "Subiendo GPX…" });
-            const safeGpx = sanitizeFilename(gpxItem.filename);
-            externalGpsPath = `${orgId}/${survey.id}/${safeGpx}`;
+            externalGpsPath = buildGpxStoragePath(orgId, survey.id, gpxItem.filename);
             const { error: gpxUpErr } = await supabase.storage
               .from("survey-gps")
-              .upload(externalGpsPath, gpxItem.file, { upsert: true });
+              .upload(externalGpsPath, gpxItem.file, GPX_UPLOAD_OPTIONS);
             if (gpxUpErr) {
               throw new Error(`Error subiendo GPX: ${gpxUpErr.message}`);
             }
@@ -332,22 +339,18 @@ export function BatchUploadWorkspace({
             videoId,
             row.file.name,
           );
-          const { error: vidErr } = await supabase.from("survey_videos").insert({
-            id: videoId,
-            org_id: orgId,
-            survey_id: survey.id,
-            chapter_index: 1,
-            storage_bucket: "survey-videos",
-            storage_path: storagePath,
-            original_filename: row.file.name,
-            file_size_bytes: row.file.size,
-            mime_type: row.file.type || "video/mp4",
-            duration_seconds: row.meta.durationSeconds,
-            width: row.width,
-            height: row.height,
-            upload_status: "uploading",
-            uploaded_by: user.id,
-          });
+          const { error: vidErr } = await supabase.from("survey_videos").insert(
+            buildSurveyVideoInsert({
+              id: videoId,
+              orgId,
+              surveyId: survey.id,
+              chapterIndex: 1,
+              recordingGroupId: null,
+              storagePath,
+              file: row.file,
+              uploadedBy: user.id,
+            }),
+          );
           if (vidErr) throw new Error(vidErr.message);
 
           updateRow(row.videoKey, { statusLabel: "Subiendo video por TUS…" });
@@ -379,7 +382,7 @@ export function BatchUploadWorkspace({
 
           const { error: markUploadedErr } = await supabase
             .from("survey_videos")
-            .update({ upload_status: "uploaded" })
+            .update(SURVEY_VIDEO_UPLOADED_UPDATE)
             .eq("id", videoId);
           if (markUploadedErr) throw new Error(markUploadedErr.message);
 
@@ -529,14 +532,16 @@ export function BatchUploadWorkspace({
                 />
                 Existente
               </label>
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="radio"
-                  checked={routeMode === "new"}
-                  onChange={() => setRouteMode("new")}
-                />
-                Nueva ruta
-              </label>
+              {canCreateRoutes && (
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="radio"
+                    checked={routeMode === "new"}
+                    onChange={() => setRouteMode("new")}
+                  />
+                  Nueva ruta
+                </label>
+              )}
             </div>
             {routeMode === "existing" ? (
               <select

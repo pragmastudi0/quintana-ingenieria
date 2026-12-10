@@ -16,6 +16,10 @@ import {
 } from "@/lib/chainage";
 import { loadMapLibre } from "@/lib/maplibre";
 import { createClient } from "@/lib/supabase/client";
+import {
+  buildMilestoneSnapshotPath,
+  MILESTONE_SNAPSHOT_UPLOAD_OPTIONS,
+} from "@/lib/upload-rows";
 
 export interface CalibrationMilestoneRow {
   id: string;
@@ -453,10 +457,10 @@ export function ChainageReferenceStep({
         const blob = dataUrlToBlob(state.snapshotDataUrl);
         if (!blob) return { path: null, sha256: null };
         const sha = await computeBlobSha256(blob);
-        const path = `${orgId}/${surveyId}/milestones/cal-${Date.now()}-${slot}.jpg`;
+        const path = buildMilestoneSnapshotPath(orgId, surveyId, slot);
         const { error: upErr } = await supabase.storage
           .from("survey-frames")
-          .upload(path, blob, { contentType: "image/jpeg", upsert: true });
+          .upload(path, blob, MILESTONE_SNAPSHOT_UPLOAD_OPTIONS);
         if (upErr) {
           throw new Error(`No se pudo subir captura del mojón ${slot}: ${upErr.message}`);
         }

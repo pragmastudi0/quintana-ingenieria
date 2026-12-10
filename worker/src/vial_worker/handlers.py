@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import shutil
 import time
 from collections.abc import Callable
@@ -235,6 +236,7 @@ def _load_gps_points(
     video_path: Path,
     run_id: str,
     settings: WorkerSettings,
+    queue: QueueClient,
 ) -> tuple[list[GpsPoint], str, bool]:
     service_key = settings.supabase_service_role_key.get_secret_value()
 
@@ -246,6 +248,10 @@ def _load_gps_points(
             run_id=run_id,
             cache_dir=settings.worker_cache_dir,
             bucket="survey-gps",
+        )
+        # Auditoría B-03: se registra (o verifica) el sha del GPX realmente usado.
+        queue.record_gps_sha256(
+            str(survey.id), survey.external_gps_path, hashlib.sha256(raw_bytes).hexdigest()
         )
         return parse_gpx(raw_bytes), "gpx", cache_hit
 
@@ -415,6 +421,7 @@ def handle_extract_frames(
         video_path=cached.path,
         run_id=run_id,
         settings=settings,
+        queue=queue,
     )
     _check_aborted(is_aborted)
 
@@ -1168,6 +1175,7 @@ def handle_render_labeled_video(
         video_path=cached.path,
         run_id=run_id,
         settings=settings,
+        queue=queue,
     )
     sync = assess_gps_sync(
         gps_points,
@@ -1336,6 +1344,9 @@ def handle_recalculate_chainage(
         storage_path=survey.external_gps_path,
         run_id=f"recalc-{run_id}",
         cache_dir=settings.worker_cache_dir,
+    )
+    queue.record_gps_sha256(
+        str(survey.id), survey.external_gps_path, hashlib.sha256(gpx_bytes).hexdigest()
     )
     gps_points = parse_gpx(gpx_bytes.decode("utf-8", errors="ignore"))
     raw_video_start_utc = _resolve_video_start_utc(video, chapters)

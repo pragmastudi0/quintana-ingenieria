@@ -43,6 +43,8 @@ interface MarkingWorkOption {
 interface ReportsListClientProps {
   orgId: string;
   isClientReader: boolean;
+  /** Auditoría A-03: solo el admin crea borradores de informe. */
+  canManage: boolean;
   routes: RouteOption[];
   markingWorks: MarkingWorkOption[];
   reports: ReportSummaryRow[];
@@ -51,6 +53,7 @@ interface ReportsListClientProps {
 export function ReportsListClient({
   orgId,
   isClientReader,
+  canManage,
   routes,
   markingWorks,
   reports,
@@ -107,7 +110,6 @@ export function ReportsListClient({
           title: title.trim(),
           client_name: clientName.trim(),
           scope_text: scopeText.trim(),
-          status: "borrador",
           created_by: user?.id ?? null,
         })
         .select("id")
@@ -127,7 +129,7 @@ export function ReportsListClient({
 
   return (
     <div className="space-y-6">
-      {!isClientReader && (
+      {canManage && !isClientReader && (
         <form
           onSubmit={handleCreateDraft}
           className="space-y-4 rounded-2xl border border-[#DFDBD2] bg-white p-6"

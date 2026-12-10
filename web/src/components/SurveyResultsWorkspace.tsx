@@ -41,6 +41,8 @@ interface SurveyResultsWorkspaceProps {
   isDerivativeVideo?: boolean;
   gpxText?: string | null;
   activeCalibration?: CalibrationVersionRow | null;
+  /** Auditoría A-03: rol validator o admin en la organización del relevamiento. */
+  canValidate?: boolean;
 }
 
 function downloadBlob(filename: string, content: string, mimeType: string) {
@@ -68,6 +70,7 @@ export function SurveyResultsWorkspace({
   isDerivativeVideo = false,
   gpxText = null,
   activeCalibration = null,
+  canValidate = true,
 }: SurveyResultsWorkspaceProps) {
   const [runs, setRuns] = useState<ExistingRunRow[]>(initialRuns);
   const [observations, setObservations] =
@@ -430,6 +433,7 @@ export function SurveyResultsWorkspace({
             validations={activeValidations}
             indicatorClasses={indicatorClasses}
             onValidate={handleValidate}
+            canValidate={canValidate}
           />
         </div>
       </div>
