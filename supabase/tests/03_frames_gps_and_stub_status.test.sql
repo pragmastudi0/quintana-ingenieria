@@ -73,7 +73,7 @@ select set_config('request.jwt.claim.sub', 'd1111111-1111-1111-1111-111111111111
 select set_config('request.jwt.claim.role', 'authenticated', true);
 
 select is(
-  (select count(*)::int from public.start_survey_processing('d4444444-4444-4444-4444-444444444441', 'mock', '0.1.0', '1.0')),
+  (select count(*)::int from public.start_survey_processing('d4444444-4444-4444-4444-444444444441', 'rfdetr-small-rdd2022', '0.1.0', '1.0')),
   1,
   'usuario A inicia corrida'
 );

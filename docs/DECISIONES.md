@@ -127,3 +127,17 @@ Registro cronológico de las decisiones técnicas, operativas y de producto toma
 ### 2026-12-10 — Cabeceras de seguridad y hash por bloques
 - **Decisión:** todas las rutas llevan CSP con `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` y `Permissions-Policy`. La CSP permite Supabase, las teselas de OpenFreeMap y `blob:`. Next.js sin nonces necesita `'unsafe-inline'` en scripts. `/verificar` calcula el SHA-256 por bloques de 8 MiB con una implementación propia en TypeScript, sin dependencias, así que no carga el archivo entero en memoria.
 - **Por qué:** auditoría B-08 (clickjacking sobre emitir y compartir) y B-09 (videos de varios GB).
+
+### 2026-12-10 — Corridas simuladas solo por service_role
+- **Decisión:** las corridas `mock` no se eliminan: las siguen usando los tests y los scripts. Pero un trigger en `processing_runs` (`guard_simulated_runs`) rechaza toda corrida con `model_name = 'mock'` o `license_status = 'simulated'` si la sesión es de un usuario autenticado o anónimo. Lo rechaza aunque la inserte una función `SECURITY DEFINER`, porque `current_setting('role')` conserva el rol de la sesión.
+  - Pueden crearlas service_role (la API con la service key) y las conexiones directas del backend (worker, scripts y tests como `postgres`).
+  - `start_survey_processing` usa por defecto el modelo real (`rfdetr-small-rdd2022` / `0.1.0-rdd2022`), en vez de `mock`. service_role puede llamarla sin usuario.
+- **Por qué:** pedido del usuario al cerrar la auditoría: ningún usuario autenticado puede crear corridas simuladas, ni por la API ni por la base.
+
+### 2026-12-10 — Severidad sugerida por el modelo (M-11)
+- **Decisión:** se mantiene la severidad que propone el modelo según su confianza, pero solo como ayuda para validar.
+  - **Interfaz y exportación:** va siempre con el rótulo «Sugerida por el modelo según su confianza – no es una medición».
+  - **CSV:** columnas separadas `severidad_sugerida_modelo`, `aviso_severidad_sugerida` y `severidad_validada`. La validada solo existe si la observación fue confirmada o corregida. Se quita `severidad_efectiva`, que mezclaba ambas.
+  - **GeoJSON:** propiedades `suggested_severity`, `suggested_severity_note` y `validated_severity`.
+  - **PDF del informe:** no lleva severidad.
+- **Por qué:** decisión del usuario. La severidad derivada de la confianza no es una medición del deterioro.

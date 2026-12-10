@@ -1,3 +1,4 @@
+import { SUGGESTED_SEVERITY_LABEL } from "@/lib/domain";
 export interface ObservationBbox {
   x?: number;
   y?: number;
@@ -91,6 +92,16 @@ export const VALIDATION_STATUS_LABELS: Record<string, string> = {
   rechazado: "Rechazado",
 };
 
+/**
+ * Severidad elegida por el validador (M-11). Solo existe si la observación fue confirmada o
+ * corregida; si no, la única severidad es la sugerida por el modelo, que se exporta aparte.
+ */
+function validatedSeverity(row: ObservationMapRow): string | null {
+  return row.validation_status === "confirmado" || row.validation_status === "corregido"
+    ? row.effective_severity
+    : null;
+}
+
 export function observationsToCsv(rows: ObservationMapRow[]): string {
   const headers = [
     "id",
@@ -98,7 +109,9 @@ export function observationsToCsv(rows: ObservationMapRow[]): string {
     "clase_ia",
     "clase_efectiva",
     "estado_validacion",
-    "severidad_efectiva",
+    "severidad_sugerida_modelo",
+    "aviso_severidad_sugerida",
+    "severidad_validada",
     "confianza",
     "progresiva_estimada_km",
     "progresiva_es_estimada",
@@ -122,7 +135,9 @@ export function observationsToCsv(rows: ObservationMapRow[]): string {
       row.class_code,
       row.effective_class_code,
       row.validation_status,
-      row.effective_severity ?? "",
+      row.proposed_severity ?? "",
+      row.proposed_severity ? SUGGESTED_SEVERITY_LABEL : "",
+      validatedSeverity(row) ?? "",
       Number(row.confidence).toFixed(4),
       row.chainage_km !== null ? Number(row.chainage_km).toFixed(3) : "",
       row.chainage_is_estimated ? "true" : "false",
@@ -181,7 +196,9 @@ export function observationsToGeoJson(
         effective_class_code: row.effective_class_code,
         effective_class_label: row.effective_class_label,
         validation_status: row.validation_status,
-        effective_severity: row.effective_severity,
+        suggested_severity: row.proposed_severity,
+        suggested_severity_note: row.proposed_severity ? SUGGESTED_SEVERITY_LABEL : null,
+        validated_severity: validatedSeverity(row),
         confidence: Number(row.confidence),
         chainage_km: row.chainage_km,
         chainage_is_estimated: row.chainage_is_estimated,

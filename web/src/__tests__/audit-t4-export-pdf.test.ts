@@ -267,3 +267,18 @@ describe("M-17 — el informe no hace afirmaciones prohibidas", () => {
     expect(text).toContain("nunca A");
   });
 });
+
+// --------------------------------------------------------------------------- M-11
+describe("M-11 — el PDF del informe no incluye la severidad", () => {
+  it.each(["borrador", "emitido"] as const)("PDF %s: sin severidad sugerida ni efectiva", async (status) => {
+    const b = bundle(false);
+    b.report.status = status;
+    for (const o of b.validated_observations) o.effective_severity = "alta";
+    const { pdfBytes } = await buildDefensibleReportPdf(b);
+    const text = extractPdfContentText(pdfBytes);
+    expect(b.validated_observations.length).toBeGreaterThan(0);
+    expect(text).toMatch(/Clase: /);
+    expect(text).not.toMatch(/\((alta|media|baja)\)/i);
+    expect(text).not.toMatch(/severidad/i);
+  });
+});

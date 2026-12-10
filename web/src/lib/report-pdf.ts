@@ -321,7 +321,7 @@ export async function buildDefensibleReportPdf(
           ? `km ${Number(obs.chainage_km).toFixed(3)} (estimada, conf. ${obs.position_confidence})`
           : "sin progresiva";
       drawLines(
-        `- [${obs.validation_status.toUpperCase()}] ${obs.survey_date} | ${kmTxt} | Clase: ${obs.effective_class_label} (${obs.effective_severity || "-"}) | Validador: ${obs.validator_name} (${obs.validated_at.slice(0, 10)})${obs.is_simulated ? " [SIMULADO]" : ""}`,
+        `- [${obs.validation_status.toUpperCase()}] ${obs.survey_date} | ${kmTxt} | Clase: ${obs.effective_class_label} | Validador: ${obs.validator_name} (${obs.validated_at.slice(0, 10)})${obs.is_simulated ? " [SIMULADO]" : ""}`,
         { indent: 6, size: 9 },
       );
       if (obs.technical_note) {

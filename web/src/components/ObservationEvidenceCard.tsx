@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   PRODUCT_LIMITATIONS_TEXT,
   SIMULATED_RESULT_BANNER,
+  SUGGESTED_SEVERITY_LABEL,
   formatChainageLabel,
 } from "@/lib/domain";
 import {
@@ -308,6 +309,11 @@ export function ObservationEvidenceCard({
               <option value="media">Media</option>
               <option value="alta">Alta</option>
             </select>
+            {observation.proposed_severity && (
+              <p data-testid="suggested-severity" className="mt-1 text-[11px] text-[#7A6A3A]">
+                Severidad {observation.proposed_severity}: {SUGGESTED_SEVERITY_LABEL}.
+              </p>
+            )}
           </div>
         )}
 

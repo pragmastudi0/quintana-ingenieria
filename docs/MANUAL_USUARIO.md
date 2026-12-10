@@ -106,7 +106,7 @@ En la cabecera de la pantalla de resultados:
 Al seleccionar un punto en el mapa, en la lista o en la barra del reproductor se abre su tarjeta de evidencia:
 - Muestra el fotograma firmado del bucket privado `survey-frames` con el **recuadro SVG de detección** superpuesto, confianza del modelo, coordenadas, progresiva y `SHA-256`.
 - Botones de decisión profesional (append-only en `observation_validations`):
-  - **Confirmar:** aprueba la clase y severidad propuestas por la IA.
+  - **Confirmar:** aprueba la clase propuesta por la IA y la severidad elegida. La severidad que viene precargada es la *sugerida por el modelo según su confianza – no es una medición*; el validador debe revisarla. El PDF del informe no incluye severidad.
   - **Corregir:** permite reasignar la clase entre las 6 categorías del catálogo (`fisura_longitudinal`, `fisura_transversal`, `piel_de_cocodrilo`, `bache`, `parche`, `demarcacion_desgaste`), cambiar severidad y documentar el motivo.
   - **Rechazar:** descarta un falso positivo dejando nota técnica obligatoria.
 - Conserva el historial completo de decisiones y pasa automáticamente la corrida a **`Finalizado`** al validar el 100% de las observaciones.
