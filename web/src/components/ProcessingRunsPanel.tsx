@@ -34,6 +34,7 @@ export interface GpsQualitySummary {
   uploaded_evidence_bytes?: number;
   detector_mode?: string;
   detector_notice?: string | null;
+  confidence_threshold?: number | null;
   segments?: Record<string, SegmentQualityStats>;
 }
 
@@ -307,8 +308,16 @@ export function ProcessingRunsPanel({
                   </div>
 
                   <p className="mt-1 text-xs text-[#526066]">
-                    Modelo: <code>{run.model_name}</code> v{run.model_version} ·
-                    Pipeline v{run.pipeline_version} · SHA-256:{" "}
+                    Modelo: <code>{run.model_name}</code> v{run.model_version} ·{" "}
+                    Umbral:{" "}
+                    <strong>
+                      {quality?.confidence_threshold !== null &&
+                      quality?.confidence_threshold !== undefined
+                        ? Number(quality.confidence_threshold).toFixed(2)
+                        : "—"}
+                    </strong>{" "}
+                    · Licencia: <code>{run.license_status}</code> · Pipeline v
+                    {run.pipeline_version} · SHA-256:{" "}
                     <span title={video?.sha256 ?? "Pendiente"}>
                       {video?.sha256
                         ? `${video.sha256.slice(0, 16)}…`
@@ -395,6 +404,15 @@ export function ProcessingRunsPanel({
                         </p>
                       )}
                   </div>
+                </div>
+              )}
+
+              {quality?.detector_notice && !hasQualitySummary && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+                >
+                  <strong>Aviso detector:</strong> {quality.detector_notice}
                 </div>
               )}
 

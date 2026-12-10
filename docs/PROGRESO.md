@@ -53,12 +53,11 @@ Bitácora completa y cronológica del desarrollo, con los commits de referencia,
 
 ---
 
-## 5. Evaluación del modelo RF-DETR (en curso)
+## 5. Evaluación del modelo RF-DETR y activación por defecto (A.4 completado)
 
-- **Estado actual (sin commit de cierre):** artefactos descargados en `models/` locales (`rfdetr_rdd2022.onnx`, `rfdetr_rdd2022.json`, `rfdetr_rdd2022_thr025.json`, `rdd2022_test_coco.zip`).
-- **Resultados de validación reportados en Colab:** `mAP@50 ≈ 0,59`, `mAP@50-95 ≈ 0,29`, `precisión ≈ 0,68`, `recall ≈ 0,53`.
-- **Ajuste aplicado en metadatos locales:** corrección de `"class_index_offset": 0` (el exportador del notebook había escrito `1` al tener `5` salidas para `4` clases).
-- **Compuerta abierta:** correr evaluación completa del split `test` (recomendado en Colab con GPU) y procesar video real con `OnnxDetector` registrando métricas en `model_evaluations`.
+- **Evaluación sobre split `test` oficial de RDD2022 (`5.758` imágenes, `model_evaluations` id `89aef345-8684-428c-9af9-b85095e9cd0d`):** `D00` (`P=0,6316`, `R=0,5081`, `AP50=0,4378`), `D10` (`P=0,6168`, `R=0,5386`, `AP50=0,4566`), `D20` (`P=0,6797`, `R=0,6180`, `AP50=0,5522`), `D40` (`P=0,6129`, `R=0,4736`, `AP50=0,3940`), **`mAP@50 = 0,4602`** (con `"class_index_offset": 0` ajustado en `models/rfdetr_rdd2022.json`).
+- **Prueba real sobre `RP3404-1-km.mp4` (`1.447` fotogramas, `1.132,2 ms/fotograma` en Docker CPU):** `22` observaciones agrupadas con umbral `0,25` (`11 D00`, `4 D10`, `4 D20`, `3 D40`); al filtrar por `≥ 0,35` y reagrupar quedaron `7` (`4 D00`, `0 D10`, `2 D20`, `1 D40`). Confirmado `license_status = 'internal_review'` y bloqueo efectivo en `emit_report`.
+- **Conexión por defecto en local y web:** `scripts/run-worker-docker.sh` exporta `MODEL_PATH=/app/models/rfdetr_rdd2022.onnx`, `MODEL_METADATA_PATH=/app/models/rfdetr_rdd2022.json` y `MODEL_CONFIDENCE_THRESHOLD=0.25`. «Iniciar procesamiento» (individual y en lote) encola `rfdetr-small-rdd2022` v`0.1.0-rdd2022` (nunca elige `mock` desde la UI; `mock` queda solo como respaldo si falta el `.onnx` y para tests). La ficha de cada corrida muestra modelo, versión, umbral y `license_status`; el aviso `Modelo en prueba – resultados no validados` permanece vigente hasta validar con rutas argentinas.
 
 ---
 

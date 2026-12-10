@@ -40,6 +40,7 @@ class WorkerSettings(BaseSettings):
     # Parámetros de detección y agrupamiento (Hito 1.4)
     model_path: str | None = None
     model_metadata_path: str | None = None
+    model_confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
     group_max_distance_meters: float = Field(default=12.0, ge=0.0)
     group_max_frame_gap: int = Field(default=2, ge=0)
     group_max_time_gap_ms: int = Field(default=5000, ge=0)

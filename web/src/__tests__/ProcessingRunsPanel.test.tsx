@@ -314,4 +314,71 @@ describe("ProcessingRunsPanel", () => {
       screen.queryByRole("button", { name: "Reintentar" }),
     ).not.toBeInTheDocument();
   });
+
+  it("muestra modelo, versión, umbral, license_status y aviso cuando cae a mock", () => {
+    render(
+      <ProcessingRunsPanel
+        runs={[
+          {
+            id: "run-real",
+            video_id: "vid-1",
+            pipeline_version: "1.0",
+            model_name: "rfdetr-small-rdd2022",
+            model_version: "0.1.0-rdd2022",
+            is_simulated: false,
+            license_status: "internal_review",
+            status: "revision_pendiente",
+            quality_summary: {
+              confidence_threshold: 0.25,
+            },
+            started_at: null,
+            completed_at: null,
+            created_at: "2026-12-10T01:00:00Z",
+          },
+          {
+            id: "run-fallback",
+            video_id: "vid-1",
+            pipeline_version: "1.0",
+            model_name: "mock",
+            model_version: "0.1.0",
+            is_simulated: true,
+            license_status: "simulated",
+            status: "revision_pendiente",
+            quality_summary: {
+              confidence_threshold: 0.5,
+              detector_notice:
+                "No existe MODEL_PATH=/app/models/rfdetr_rdd2022.onnx; la corrida usa detector simulado.",
+            },
+            started_at: null,
+            completed_at: null,
+            created_at: "2026-12-10T00:50:00Z",
+          },
+        ]}
+        jobs={[]}
+        events={[]}
+        videos={[
+          {
+            id: "vid-1",
+            chapterIndex: 1,
+            filename: "RP3404.mp4",
+            sha256: "abcdef1234567890",
+          },
+        ]}
+        busyRunId={null}
+        onCancelRun={vi.fn()}
+        onRetryRun={vi.fn()}
+        onReprocessVideo={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("rfdetr-small-rdd2022")).toBeInTheDocument();
+    expect(screen.getByText(/0\.25/)).toBeInTheDocument();
+    expect(screen.getByText("internal_review")).toBeInTheDocument();
+    expect(
+      screen.getByText("Resultado simulado – no es una detección real"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/No existe MODEL_PATH=.*usa detector simulado/),
+    ).toBeInTheDocument();
+  });
 });

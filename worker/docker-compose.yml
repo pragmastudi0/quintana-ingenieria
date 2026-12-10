@@ -20,6 +20,7 @@ services:
       MAX_OVEREXPOSED_RATIO: ${MAX_OVEREXPOSED_RATIO:-0.35}
       MODEL_PATH: ${MODEL_PATH:-}
       MODEL_METADATA_PATH: ${MODEL_METADATA_PATH:-}
+      MODEL_CONFIDENCE_THRESHOLD: ${MODEL_CONFIDENCE_THRESHOLD:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

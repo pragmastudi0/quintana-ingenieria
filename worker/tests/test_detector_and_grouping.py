@@ -289,3 +289,66 @@ def test_onnx_detector_supports_rfdetr_two_output_format(tmp_path: Path) -> None
     assert dets[1].rdd_code == "D40"
     assert dets[1].bbox_xyxy == (320, 264, 480, 360)
     assert dets[1].proposed_severity == "alta"
+
+
+def test_load_detector_uses_onnx_with_threshold_override_and_mock_when_missing(
+    tmp_path: Path,
+) -> None:
+    onnx_path = tmp_path / "rfdetr_rdd2022.onnx"
+    meta_path = tmp_path / "rfdetr_rdd2022.json"
+    _build_tiny_rfdetr_onnx_model(onnx_path)
+    meta_path.write_text(
+        json.dumps(
+            {
+                "model_name": "rfdetr-small-rdd2022",
+                "model_version": "0.1.0-rdd2022",
+                "license": "CC BY-SA 4.0 – RDD2022 – internal_review",
+                "license_status": "internal_review",
+                "classes": ["D00", "D10", "D20", "D40"],
+                "confidence_threshold": 0.35,
+                "input_size": [64, 64],
+                "output_format": "rfdetr",
+                "normalization": "imagenet",
+                "class_index_offset": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings_real = WorkerSettings(
+        _env_file=None,
+        supabase_url="http://127.0.0.1:54521",
+        supabase_service_role_key="srv-key",
+        database_url="postgresql://postgres:postgres@127.0.0.1:54522/postgres",
+        model_path=str(onnx_path),
+        model_metadata_path=str(meta_path),
+        model_confidence_threshold=0.25,
+    )
+    det_real = load_detector(
+        settings_real,
+        requested_model_name="rfdetr-small-rdd2022",
+        requested_model_version="0.1.0-rdd2022",
+    )
+    assert isinstance(det_real, OnnxDetector)
+    assert det_real.metadata.is_simulated is False
+    assert det_real.metadata.license_status == "internal_review"
+    assert det_real.metadata.confidence_threshold == 0.25
+
+    settings_missing = WorkerSettings(
+        _env_file=None,
+        supabase_url="http://127.0.0.1:54521",
+        supabase_service_role_key="srv-key",
+        database_url="postgresql://postgres:postgres@127.0.0.1:54522/postgres",
+        model_path=str(tmp_path / "no_existe.onnx"),
+        model_confidence_threshold=0.25,
+    )
+    det_fallback = load_detector(
+        settings_missing,
+        requested_model_name="rfdetr-small-rdd2022",
+        requested_model_version="0.1.0-rdd2022",
+    )
+    assert isinstance(det_fallback, MockDetector)
+    assert det_fallback.metadata.is_simulated is True
+    assert det_fallback.metadata.license_status == "simulated"
+    assert det_fallback.metadata.fallback_reason is not None
+    assert "simulado" in det_fallback.metadata.fallback_reason.lower()

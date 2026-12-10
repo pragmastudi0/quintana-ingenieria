@@ -1051,6 +1051,7 @@ def handle_detect_defects(
         processing_ms_delta=elapsed_ms,
         detector_mode="simulated" if det_meta.is_simulated else "onnx",
         detector_notice=det_meta.fallback_reason,
+        confidence_threshold=det_meta.confidence_threshold,
     )
 
     detect_pending = queue.count_pending_jobs(

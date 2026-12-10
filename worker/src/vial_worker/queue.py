@@ -777,6 +777,7 @@ class QueueClient:
         processing_ms_delta: int,
         detector_mode: str,
         detector_notice: str | None,
+        confidence_threshold: float | None = None,
     ) -> int:
         with self._connect() as conn:
             with conn.cursor() as cur:
@@ -836,6 +837,11 @@ class QueueClient:
                     "detection_segments": det_segments,
                     "detector_mode": detector_mode,
                     "detector_notice": detector_notice,
+                    "confidence_threshold": (
+                        round(float(confidence_threshold), 4)
+                        if confidence_threshold is not None
+                        else summary.get("confidence_threshold")
+                    ),
                     "local_frames_bytes": local_bytes,
                     "uploaded_evidence_bytes": uploaded_bytes,
                 }

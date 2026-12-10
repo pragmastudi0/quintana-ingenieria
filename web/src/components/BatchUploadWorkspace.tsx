@@ -16,7 +16,12 @@ import {
   previewChainageCalibration,
   type ChainageDirection,
 } from "@/lib/chainage";
-import { DEFAULT_CAMERA_MODEL, PILOT_WARNING_BANNER } from "@/lib/domain";
+import {
+  DEFAULT_CAMERA_MODEL,
+  DEFAULT_PAVEMENT_MODEL_NAME,
+  DEFAULT_PAVEMENT_MODEL_VERSION,
+  PILOT_WARNING_BANNER,
+} from "@/lib/domain";
 import { createClient } from "@/lib/supabase/client";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import {
@@ -468,8 +473,8 @@ export function BatchUploadWorkspace({
             "start_survey_processing",
             {
               p_survey_id: survey.id,
-              p_model_name: "mock",
-              p_model_version: "0.1.0",
+              p_model_name: DEFAULT_PAVEMENT_MODEL_NAME,
+              p_model_version: DEFAULT_PAVEMENT_MODEL_VERSION,
               p_pipeline_version: "1.0",
             },
           );

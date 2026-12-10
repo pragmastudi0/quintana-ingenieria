@@ -16,7 +16,11 @@ import {
   type VideoDerivativeSummary,
 } from "@/components/ProcessingRunsPanel";
 import type { ChainageDirection } from "@/lib/chainage";
-import { PILOT_WARNING_BANNER } from "@/lib/domain";
+import {
+  DEFAULT_PAVEMENT_MODEL_NAME,
+  DEFAULT_PAVEMENT_MODEL_VERSION,
+  PILOT_WARNING_BANNER,
+} from "@/lib/domain";
 import { createClient } from "@/lib/supabase/client";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import {
@@ -687,8 +691,8 @@ export function SurveyUploadWorkspace({
       const supabase = createClient();
       const { data, error } = await supabase.rpc("start_survey_processing", {
         p_survey_id: surveyId,
-        p_model_name: "mock",
-        p_model_version: "0.1.0",
+        p_model_name: DEFAULT_PAVEMENT_MODEL_NAME,
+        p_model_version: DEFAULT_PAVEMENT_MODEL_VERSION,
         p_pipeline_version: "1.0",
       });
 
@@ -755,10 +759,14 @@ export function SurveyUploadWorkspace({
     setBusyRunId(videoId);
     try {
       const supabase = createClient();
+      const safeModelName =
+        modelName === "mock" ? DEFAULT_PAVEMENT_MODEL_NAME : modelName;
+      const safeModelVersion =
+        modelName === "mock" ? DEFAULT_PAVEMENT_MODEL_VERSION : modelVersion;
       const { error } = await supabase.rpc("reprocess_survey_video", {
         p_video_id: videoId,
-        p_model_name: modelName,
-        p_model_version: modelVersion,
+        p_model_name: safeModelName,
+        p_model_version: safeModelVersion,
         p_pipeline_version: "1.0",
       });
       if (error) {

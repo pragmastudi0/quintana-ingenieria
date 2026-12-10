@@ -159,6 +159,8 @@ class OnnxDetector(Detector):
         self,
         model_path: str | Path,
         metadata_path: str | Path | None = None,
+        *,
+        confidence_threshold_override: float | None = None,
     ) -> None:
         mpath = Path(model_path)
         if not mpath.is_file():
@@ -198,7 +200,11 @@ class OnnxDetector(Detector):
         self._output_format = str(meta.get("output_format") or "auto").strip().lower()
         self._normalization = str(meta.get("normalization") or "auto").strip().lower()
         self._class_index_offset = int(meta.get("class_index_offset", 0))
-        threshold = float(meta.get("confidence_threshold", 0.35))
+        threshold = (
+            float(confidence_threshold_override)
+            if confidence_threshold_override is not None
+            else float(meta.get("confidence_threshold", 0.35))
+        )
         lic_status = str(meta.get("license_status") or "internal_review")
         if lic_status not in ("internal_review", "verified"):
             lic_status = "internal_review"
@@ -390,7 +396,11 @@ def load_detector(
         model_file = Path(settings.model_path)
         if model_file.is_file():
             try:
-                return OnnxDetector(model_file, settings.model_metadata_path)
+                return OnnxDetector(
+                    model_file,
+                    settings.model_metadata_path,
+                    confidence_threshold_override=settings.model_confidence_threshold,
+                )
             except Exception as exc:
                 return MockDetector(
                     model_version="0.1.0",

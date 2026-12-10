@@ -10,6 +10,9 @@ export const PRODUCT_LIMITATIONS_TEXT =
 export const DEFAULT_CAMERA_MODEL =
   "iPhone (Cámara nativa, 4K 30 fps, HDR apagado, lente 1×)";
 
+export const DEFAULT_PAVEMENT_MODEL_NAME = "rfdetr-small-rdd2022";
+export const DEFAULT_PAVEMENT_MODEL_VERSION = "0.1.0-rdd2022";
+
 export const PROCESSING_STATUS_LABELS: Record<string, string> = {
   video_recibido: "Video recibido",
   archivo_validado: "Archivo validado",
