@@ -19,6 +19,28 @@ from vial_worker.detector import OnnxDetector
 from vial_worker.paint_segmenter import OnnxPaintSegmenter, decompress_mask
 
 
+# Auditoría M-10: el AP se calcula con todas las detecciones desde 0,001 (como COCO/Colab);
+# precisión y recall se informan aparte, al umbral de operación del modelo.
+AP_CONFIDENCE_THRESHOLD = 0.001
+
+
+def _read_image(img_root: Path, fname: str) -> np.ndarray:
+    """Auditoría A-08: una imagen faltante o ilegible es un error, nunca una imagen negra."""
+    img_file = img_root / fname
+    if not img_file.is_file():
+        raise FileNotFoundError(f"Falta la imagen {fname} en {img_root}")
+    bgr = cv2.imread(str(img_file), cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise ValueError(f"No se pudo decodificar la imagen {fname} ({img_file})")
+    return bgr
+
+
+def _default_images_root(dataset_dir: Path) -> Path:
+    # Los exports COCO de prueba pueden traer las imágenes en images/ o en la raíz.
+    sub = dataset_dir / "images"
+    return sub if sub.is_dir() else dataset_dir
+
+
 def evaluate_directory(
     *,
     task: str,
@@ -33,21 +55,23 @@ def evaluate_directory(
         dataset_dir / "manifest.json",
     )
     target_items = [it for it in items if it["split"] == split] or items
-    img_root = images_dir or (dataset_dir / "images")
+    img_root = images_dir or _default_images_root(dataset_dir)
 
     if task == "pavement":
-        detector = OnnxDetector(model_path, metadata_path)
+        operating = OnnxDetector(model_path, metadata_path)
+        operating_threshold = float(operating.metadata.confidence_threshold)
+        detector = OnnxDetector(
+            model_path,
+            metadata_path,
+            confidence_threshold_override=AP_CONFIDENCE_THRESHOLD,
+        )
         gt_by_image: dict[str, list[dict[str, Any]]] = {}
         pred_by_image: dict[str, list[dict[str, Any]]] = {}
 
         for item in target_items:
             fname = item["image_filename"]
             gt_by_image[fname] = item.get("boxes") or []
-            img_file = img_root / fname
-            if img_file.is_file():
-                bgr = cv2.imread(str(img_file), cv2.IMREAD_COLOR)
-            else:
-                bgr = np.zeros((int(item["height"]), int(item["width"]), 3), dtype=np.uint8)
+            bgr = _read_image(img_root, fname)
             dets = detector.detect(bgr, frame_key=fname)
             pred_by_image[fname] = [
                 {
@@ -62,6 +86,21 @@ def evaluate_directory(
             ]
 
         metrics = compute_pavement_metrics(gt_by_image, pred_by_image)
+        # Pasada aparte al umbral de operación: precisión y recall que verá el usuario.
+        op_preds = {
+            fname: [p for p in preds if p["confidence"] >= operating_threshold]
+            for fname, preds in pred_by_image.items()
+        }
+        op_metrics = compute_pavement_metrics(gt_by_image, op_preds)
+        metrics["images_evaluated"] = len(target_items)
+        metrics["ap_confidence_threshold"] = AP_CONFIDENCE_THRESHOLD
+        metrics["operating_threshold"] = operating_threshold
+        metrics["operating_point"] = {
+            "per_class": {
+                cls: {k: v for k, v in vals.items() if k != "ap50"}
+                for cls, vals in op_metrics["per_class"].items()
+            },
+        }
         return metrics, detector.metadata.model_name, detector.metadata.model_version
 
     if task == "paint":
@@ -72,11 +111,7 @@ def evaluate_directory(
 
         for item in target_items:
             h, w = int(item["height"]), int(item["width"])
-            img_file = img_root / item["image_filename"]
-            if img_file.is_file():
-                bgr = cv2.imread(str(img_file), cv2.IMREAD_COLOR)
-            else:
-                bgr = np.zeros((h, w, 3), dtype=np.uint8)
+            bgr = _read_image(img_root, item["image_filename"])
 
             res = segmenter.segment(bgr, frame_key=item["image_filename"])
             pred_mask = decompress_mask(res.mask_zlib, res.mask_width, res.mask_height)
@@ -97,6 +132,7 @@ def evaluate_directory(
             pred_masks.append(pred_mask)
 
         metrics = compute_paint_iou(gt_masks, pred_masks)
+        metrics["images_evaluated"] = len(target_items)
         return metrics, segmenter.metadata.model_name, segmenter.metadata.model_version
 
     raise ValueError(f"Tarea desconocida: {task}")
@@ -138,10 +174,12 @@ def main() -> None:
             )
         )
 
+    print(f"Imágenes evaluadas: {metrics['images_evaluated']}")
     print(
         json.dumps(
             {
                 "task": args.task,
+                "images_evaluated": metrics["images_evaluated"],
                 "model_name": model_name,
                 "model_version": model_version,
                 "evaluation_id": eval_id,

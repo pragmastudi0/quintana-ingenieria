@@ -26,7 +26,7 @@ Asegurate de tener abierto **Docker Desktop** y trabajá desde `/Users/gaspar/qu
    - Se conecta automáticamente a `host.docker.internal:54521` / `54522`.
    - Para pintura usa por defecto **`ClassicPaintSegmenter`** (método clásico HSV/Lab, real, sin simulación).
    - Para pavimento:
-     - Si no exportás `MODEL_PATH`, usa **`MockDetector`** y marca todas las corridas como *«Resultado simulado – no es una detección real»*.
+     - Sin `MODEL_PATH` (o si el nombre/versión del modelo no coincide con el que pide la corrida) la detección **falla** con error no recuperable: no se cae al detector simulado (auditoría M-13). `MockDetector` solo se usa si la corrida se crea explícitamente con modelo `mock` (pruebas).
      - Para probar el modelo **RF-DETR ONNX** descargado en `models/` (el directorio `models/` ya se monta en `/app/models:ro` dentro del contenedor), exportá antes:
        El directorio `models/` está ignorado en git (salvo `.gitkeep` y las plantillas `*.example.json`). Si no tenés el `.json` de metadata, copiá la plantilla versionada: `cp models/rfdetr_rdd2022.example.json models/rfdetr_rdd2022.json`.
        ```zsh

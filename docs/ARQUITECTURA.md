@@ -83,7 +83,7 @@ Validación (validate_video)
                       │
                       ▼
                Detección + Pintura + Agrupamiento + Ubicación (detect_defects)
-                 ├─ Pavimento: OnnxDetector (RF-DETR ONNX / legacy) o fallback MockDetector
+                 ├─ Pavimento: OnnxDetector (RF-DETR ONNX), fijo por corrida (sin caída al simulado)
                  ├─ Pintura: ClassicPaintSegmenter por defecto (o OnnxPaintSegmenter si MODEL_PATH_PAINT)
                  │    └─ Persiste máscaras zlib y porcentajes en frame_paint_metrics
                  ├─ Agrupamiento: une detecciones consecutivas (≤ 12 m / ≤ 2 frames / ≤ 5.000 ms)
@@ -109,7 +109,7 @@ El GPX y el video se descargan una única vez por corrida al caché local del wo
 - **Modelo real preferido:** **RF-DETR** (Apache 2.0) exportado a ONNX (`MODEL_PATH` + `MODEL_METADATA_PATH`). Prohibido Ultralytics YOLO o librerías AGPL sin aprobación expresa.
 - **Formato RF-DETR soportado:** 2 salidas (`dets` `[1, Q, 4]` en `cxcywh` normalizado + `labels` `[1, Q, C]` logits con `sigmoid` y normalización ImageNet), además de compatibilidad con formato legacy `[1, N, 6]`.
 - **Mapeo de clases (`class_index_offset = 0`):** el primer modelo (`rfdetr-small-rdd2022`, `0.1.0-rdd2022`) predice las 4 clases de RDD2022 (`D00` fisura longitudinal, `D10` fisura transversal, `D20` piel de cocodrilo, `D40` bache) directamente desde el índice `0` (`class_index_offset = 0`). La clase `parche` queda fuera del primer detector automático por escasez de etiquetas en RDD2022, pero está disponible en `indicator_classes` para reclasificación humana y armado de dataset propio de Córdoba.
-- **Estado legal:** marcado con `license_status = 'internal_review'` hasta resolución legal de RDD2022 (`CC BY-SA 4.0`). Si falta `MODEL_PATH`, hace fallback a `MockDetector` y avisa en UI/corrida.
+- **Estado legal:** marcado con `license_status = 'internal_review'` hasta resolución legal de RDD2022 (`CC BY-SA 4.0`). El detector queda fijo por corrida: si falta `MODEL_PATH` o el nombre/versión de sus metadatos no coincide con `processing_runs.model_name/model_version`, el trabajo falla como error no recuperable y nunca cae a `MockDetector` (auditoría M-13). `MockDetector` solo corre en corridas creadas explícitamente con modelo `mock`.
 
 ### 5.2 Segmentador de pintura (`ClassicPaintSegmenter` por defecto)
 - **`ClassicPaintSegmenter` (`classic_color_threshold` v1.0.0):** activo por defecto en `detect_defects` (`is_simulated = false`, `license_status = 'verified'`). Aplica ROI trapezoidal configurable, mejora de contraste CLAHE/Top-Hat horizontal-vertical, umbrales adaptativos en espacios **HSV y Lab** para pintura blanca y amarilla, morfología y separación en `borde`, `eje` y `otras`.

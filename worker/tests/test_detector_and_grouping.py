@@ -16,6 +16,7 @@ from vial_worker.config import WorkerSettings
 from vial_worker.detector import (
     RDD_TO_INDICATOR,
     Detection,
+    DetectorUnavailableError,
     InvalidModelMetadataError,
     MockDetector,
     OnnxDetector,
@@ -125,7 +126,10 @@ def test_onnx_detector_loads_tiny_model_and_filters_classes(tmp_path: Path) -> N
     assert dets[1].proposed_severity == "alta"
 
 
-def test_load_detector_falls_back_to_mock_when_model_missing(tmp_path: Path) -> None:
+def test_load_detector_fails_without_simulated_fallback_when_model_missing(
+    tmp_path: Path,
+) -> None:
+    # Auditoría M-13 (decisión del usuario 2026-12-10): siempre real, sin caer al simulado.
     settings = WorkerSettings(
         _env_file=None,
         supabase_url="http://127.0.0.1:54521",
@@ -133,11 +137,8 @@ def test_load_detector_falls_back_to_mock_when_model_missing(tmp_path: Path) -> 
         database_url="postgresql://postgres:postgres@127.0.0.1:54522/postgres",
         model_path=str(tmp_path / "inexistente.onnx"),
     )
-    det = load_detector(settings, requested_model_name="rf-detr-road")
-    assert det.metadata.is_simulated is True
-    assert det.metadata.model_name == "mock"
-    assert det.metadata.fallback_reason is not None
-    assert "inexistente.onnx" in det.metadata.fallback_reason
+    with pytest.raises(DetectorUnavailableError, match="inexistente.onnx"):
+        load_detector(settings, requested_model_name="rf-detr-road")
 
 
 def test_group_consecutive_detections_picks_best_frame_and_splits_by_distance() -> None:
@@ -296,7 +297,7 @@ def test_onnx_detector_supports_rfdetr_two_output_format(tmp_path: Path) -> None
     assert dets[1].proposed_severity == "alta"
 
 
-def test_load_detector_uses_onnx_with_threshold_override_and_mock_when_missing(
+def test_load_detector_uses_onnx_with_threshold_override_and_fails_when_missing(
     tmp_path: Path,
 ) -> None:
     onnx_path = tmp_path / "rfdetr_rdd2022.onnx"
@@ -347,16 +348,13 @@ def test_load_detector_uses_onnx_with_threshold_override_and_mock_when_missing(
         model_path=str(tmp_path / "no_existe.onnx"),
         model_confidence_threshold=0.25,
     )
-    det_fallback = load_detector(
-        settings_missing,
-        requested_model_name="rfdetr-small-rdd2022",
-        requested_model_version="0.1.0-rdd2022",
-    )
-    assert isinstance(det_fallback, MockDetector)
-    assert det_fallback.metadata.is_simulated is True
-    assert det_fallback.metadata.license_status == "simulated"
-    assert det_fallback.metadata.fallback_reason is not None
-    assert "simulado" in det_fallback.metadata.fallback_reason.lower()
+    # Auditoría M-13 (decisión del usuario 2026-12-10): sin modelo no hay corrida simulada.
+    with pytest.raises(DetectorUnavailableError, match="no_existe.onnx"):
+        load_detector(
+            settings_missing,
+            requested_model_name="rfdetr-small-rdd2022",
+            requested_model_version="0.1.0-rdd2022",
+        )
 
 
 def test_colab_notebook_export_cell_writes_zero_offset_and_025_threshold(

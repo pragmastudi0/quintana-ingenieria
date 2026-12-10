@@ -27,6 +27,14 @@ RDD_TO_INDICATOR: dict[str, tuple[str, str]] = {
 class InvalidModelMetadataError(ValueError):
     """Error no recuperable cuando el JSON de metadatos del modelo ONNX es inválido."""
 
+
+class DetectorUnavailableError(RuntimeError):
+    """Error no recuperable: el detector que pide la corrida no está disponible en este worker.
+
+    Auditoría M-13: el detector queda fijo por corrida. Nunca se cae al simulado ni se usa
+    otro modelo u otra versión que la pedida.
+    """
+
 _FORBIDDEN_LICENSE_TOKENS = ("agpl", "non-commercial", "nc-", "by-nc")
 _IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape((1, 1, 3))
 _IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape((1, 1, 3))
@@ -415,38 +423,63 @@ def load_detector(
     requested_model_name: str | None = None,
     requested_model_version: str | None = None,
 ) -> Detector:
-    """Devuelve OnnxDetector si hay MODEL_PATH válido y no se pidió mock; sino MockDetector."""
+    """Carga exactamente el detector que pide la corrida.
+
+    Solo una corrida pedida explícitamente como «mock» usa el detector simulado. Para un modelo
+    real, si no hay MODEL_PATH válido o el nombre/versión de sus metadatos no coincide con lo
+    pedido, falla con DetectorUnavailableError (no recuperable) en vez de caer al simulado.
+    """
     if requested_model_name == "mock":
         return MockDetector(model_version=requested_model_version or "0.1.0")
 
-    if settings.model_path:
-        model_file = Path(settings.model_path)
-        if model_file.is_file():
-            try:
-                return OnnxDetector(
-                    model_file,
-                    settings.model_metadata_path,
-                    confidence_threshold_override=settings.model_confidence_threshold,
-                )
-            except InvalidModelMetadataError:
-                raise
-            except Exception as exc:
-                return MockDetector(
-                    model_version="0.1.0",
-                    fallback_reason=(
-                        f"No se pudo cargar modelo ONNX en {model_file} ({exc}); "
-                        "usando detector simulado."
-                    ),
-                )
-        return MockDetector(
-            model_version="0.1.0",
-            fallback_reason=(
-                f"No existe MODEL_PATH={model_file}; la corrida usa detector simulado."
-            ),
-        )
+    pedido = requested_model_name or "(sin nombre)"
+    if requested_model_version:
+        pedido = f"{pedido} {requested_model_version}"
 
-    reason = (
-        "No hay modelo ONNX configurado (MODEL_PATH vacío); "
-        "la corrida usa detector simulado."
+    if not settings.model_path:
+        raise DetectorUnavailableError(
+            f"La corrida pide el modelo {pedido} pero el worker no tiene MODEL_PATH configurado."
+        )
+    model_file = Path(settings.model_path)
+    if not model_file.is_file():
+        raise DetectorUnavailableError(
+            f"La corrida pide el modelo {pedido} pero no existe MODEL_PATH={model_file}."
+        )
+    try:
+        detector = OnnxDetector(
+            model_file,
+            settings.model_metadata_path,
+            confidence_threshold_override=settings.model_confidence_threshold,
+        )
+    except InvalidModelMetadataError:
+        raise
+    except Exception as exc:
+        raise DetectorUnavailableError(
+            f"No se pudo cargar el modelo ONNX {model_file} pedido por la corrida ({exc})."
+        ) from exc
+
+    ensure_detector_matches(
+        detector.metadata,
+        requested_model_name=requested_model_name,
+        requested_model_version=requested_model_version,
     )
-    return MockDetector(model_version="0.1.0", fallback_reason=reason)
+    return detector
+
+
+def ensure_detector_matches(
+    metadata: DetectorMetadata,
+    *,
+    requested_model_name: str | None,
+    requested_model_version: str | None,
+) -> None:
+    """Auditoría M-13: el detector cargado debe ser exactamente el que fija la corrida."""
+    if requested_model_name is not None and metadata.model_name != requested_model_name:
+        raise DetectorUnavailableError(
+            f"El detector cargado es {metadata.model_name} {metadata.model_version} y la corrida "
+            f"pide {requested_model_name} {requested_model_version or ''}".rstrip() + "."
+        )
+    if requested_model_version is not None and metadata.model_version != requested_model_version:
+        raise DetectorUnavailableError(
+            f"El detector cargado es {metadata.model_name} {metadata.model_version} y la corrida "
+            f"pide la versión {requested_model_version}."
+        )

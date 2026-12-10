@@ -16,6 +16,7 @@ import {
   type RouteTimelinePayload,
   type TimelineCell,
 } from "@/lib/timeline";
+import { MARKING_TYPE_LABELS } from "@/lib/warranties";
 
 interface RouteTimelineWorkspaceProps {
   routeId: string;
@@ -240,7 +241,7 @@ export function RouteTimelineWorkspace({
                     : "sin métricas"}{" "}
                   {Object.entries(selectedCell.paintByType).length > 0 &&
                     `(${Object.entries(selectedCell.paintByType)
-                      .map(([k, v]) => `${k}: ${v?.toFixed(1)}%`)
+                      .map(([k, v]) => `${MARKING_TYPE_LABELS[k] ?? k}: ${v?.toFixed(1)}%`)
                       .join(", ")})`}
                 </p>
               </div>

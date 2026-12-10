@@ -22,7 +22,12 @@ from vial_worker.chainage import (
     evaluate_chainage_at_timestamp,
 )
 from vial_worker.config import WorkerSettings
-from vial_worker.detector import load_detector
+from vial_worker.detector import (
+    Detection,
+    DetectorMetadata,
+    ensure_detector_matches,
+    load_detector,
+)
 from vial_worker.gps import (
     GpsPoint,
     GpsSyncAssessment,
@@ -899,13 +904,178 @@ def handle_extract_frames(
     )
 
 
+def _detection_frame_key(
+    video_id: Any, row: dict[str, Any], seg_idx: int, seq_idx: int, simulated: bool
+) -> str:
+    if simulated:
+        # Clave secuencial determinista para agrupar bursts simulados en prueba local
+        return f"{video_id}:{row['frame_index']}:{seq_idx}"
+    return f"{video_id}:{row['sha256']}:{seg_idx}:{seq_idx}"
+
+
+def _local_frame_path(settings: WorkerSettings, run_id: str, timestamp_ms: int) -> Path:
+    return Path(settings.worker_cache_dir) / "frames" / run_id / f"frame_{timestamp_ms:010d}.jpg"
+
+
+def _row_to_frame_input(row: dict[str, Any], detections: list[Detection]) -> FrameDetectionInput:
+    return FrameDetectionInput(
+        frame_id=row["id"],
+        frame_index=int(row["frame_index"]),
+        timestamp_ms=int(row["timestamp_ms"]),
+        survey_timestamp_ms=int(row["survey_timestamp_ms"]),
+        storage_path=row["storage_path"],
+        sha256=row["sha256"],
+        width=int(row["width"] or 0),
+        height=int(row["height"] or 0),
+        lat=float(row["lat"]) if row["lat"] is not None else None,
+        lon=float(row["lon"]) if row["lon"] is not None else None,
+        chainage_km=float(row["chainage_km"]) if row["chainage_km"] is not None else None,
+        chainage_is_estimated=bool(row["chainage_is_estimated"]),
+        position_confidence=row["position_confidence"],
+        captured_at=row["captured_at"],
+        blur_score=float(row["blur_score"] or 0.0),
+        detections=detections,
+    )
+
+
+def _group_run_observations(
+    *,
+    job: dict[str, Any],
+    queue: QueueClient,
+    settings: WorkerSettings,
+    run_id: str,
+    video: VideoRecord,
+    det_meta: DetectorMetadata,
+    is_aborted: Callable[[], bool],
+) -> tuple[int, int]:
+    """Auditoría A-07 / B-06: agrupa una sola vez las detecciones de toda la corrida.
+
+    Devuelve (observaciones insertadas, evidencias subidas).
+    """
+    rows = queue.list_run_frames_with_detections(run_id)
+    frames: list[FrameDetectionInput] = []
+    lrs_by_frame: dict[str, tuple[float | None, bool, str | None]] = {}
+    for row in rows:
+        dets = [
+            Detection(
+                str(d["rdd_code"]),
+                str(d["class_code"]),
+                str(d["indicator_group"]),
+                float(d["confidence"]),
+                (
+                    int(d["bbox_xyxy"][0]),
+                    int(d["bbox_xyxy"][1]),
+                    int(d["bbox_xyxy"][2]),
+                    int(d["bbox_xyxy"][3]),
+                ),
+                d.get("proposed_severity"),
+            )
+            for d in (row["detections"] or [])
+        ]
+        frames.append(_row_to_frame_input(row, dets))
+        lrs_by_frame[str(row["id"])] = (
+            float(row["axis_distance_m"]) if row.get("axis_distance_m") is not None else None,
+            bool(row.get("is_off_route", False)),
+            row.get("detected_direction"),
+        )
+
+    grouped = group_consecutive_detections(
+        frames,
+        max_distance_m=settings.group_max_distance_meters,
+        max_frame_gap=settings.group_max_frame_gap,
+        max_time_gap_ms=settings.group_max_time_gap_ms,
+        max_length_m=settings.group_max_length_meters,
+    )
+
+    service_key = settings.supabase_service_role_key.get_secret_value()
+    uploaded_frame_ids: set[str] = set()
+    det_counter_by_frame: dict[str, int] = {}
+    obs_rows: list[dict[str, Any]] = []
+    for group in grouped:
+        _check_aborted(is_aborted)
+        rep = group.representative_frame
+        rep_id_str = str(rep.frame_id)
+        if rep_id_str not in uploaded_frame_ids:
+            local_jpeg = _local_frame_path(settings, run_id, rep.timestamp_ms)
+            if not local_jpeg.is_file():
+                # Auditoría A-06: sin el JPEG no hay evidencia; se falla y se reintenta.
+                raise RuntimeError(
+                    f"Falta el fotograma local {local_jpeg.name} elegido como evidencia; "
+                    "no se puede subir la evidencia de la observación."
+                )
+            upload_evidence_frame(
+                supabase_url=settings.supabase_url,
+                service_role_key=service_key,
+                storage_path=rep.storage_path,
+                jpeg_bytes=local_jpeg.read_bytes(),
+            )
+            queue.mark_frame_uploaded_evidence(rep.frame_id)
+            uploaded_frame_ids.add(rep_id_str)
+
+        det_idx = det_counter_by_frame.get(rep_id_str, 0)
+        det_counter_by_frame[rep_id_str] = det_idx + 1
+        det = group.detection
+        axis_dist_m, is_off_route, detected_dir = lrs_by_frame.get(
+            rep_id_str, (None, False, None)
+        )
+        first = group.first_frame or rep
+        last = group.last_frame or rep
+        obs_rows.append(
+            {
+                "org_id": video.org_id,
+                "survey_id": video.survey_id,
+                "video_id": video.id,
+                "run_id": run_id,
+                "frame_id": rep.frame_id,
+                "detection_index": det_idx,
+                "indicator_group": det.indicator_group,
+                "class_code": det.class_code,
+                "proposed_severity": det.proposed_severity,
+                "confidence": det.confidence,
+                "bbox": detection_bbox_json(det),
+                "metrics": {
+                    "rdd_code": det.rdd_code,
+                    "grouped_frames_count": group.grouped_frames_count,
+                    "group_first_frame_id": str(first.frame_id),
+                    "group_last_frame_id": str(last.frame_id),
+                    "group_length_m": (
+                        round(group.length_m, 2) if group.length_m is not None else None
+                    ),
+                    "is_simulated": det_meta.is_simulated,
+                    "timestamp_ms": rep.timestamp_ms,
+                    "frame_width": rep.width,
+                    "frame_height": rep.height,
+                    "axis_distance_m": axis_dist_m,
+                    "is_off_route": is_off_route,
+                    "detected_direction": detected_dir,
+                },
+                "lon": rep.lon,
+                "lat": rep.lat,
+                "chainage_km": rep.chainage_km,
+                "chainage_start_km": group.chainage_start_km,
+                "chainage_end_km": group.chainage_end_km,
+                "chainage_is_estimated": True,
+                "position_confidence": rep.position_confidence,
+                "axis_distance_m": axis_dist_m,
+                "is_off_route": is_off_route,
+                "detected_direction": detected_dir,
+                "observed_at": rep.captured_at,
+                "model_name": det_meta.model_name,
+                "model_version": det_meta.model_version,
+            }
+        )
+
+    inserted = queue.insert_observations(obs_rows)
+    return inserted, len(uploaded_frame_ids)
+
+
 def handle_detect_defects(
     job: dict[str, Any],
     queue: QueueClient,
     settings: WorkerSettings,
     is_aborted: Callable[[], bool],
 ) -> None:
-    """Detecta deterioros por tramo, agrupa consecutivos y sube solo fotogramas evidencia."""
+    """Detecta deterioros de un tramo; el último tramo en terminar agrupa la corrida entera."""
     _check_aborted(is_aborted)
     if not wait_with_abort(settings.simulate_step_delay_seconds, is_aborted):
         raise JobCancelledError("Trabajo interrumpido durante detección")
@@ -925,26 +1095,21 @@ def handle_detect_defects(
     start_ms = int(round(seg_start * 1000))
     end_ms = None if is_final_segment else int(round(seg_end * 1000))
 
+    # Auditoría M-13: el detector queda fijo por corrida (nombre y versión de processing_runs).
     detector = load_detector(
         settings,
         requested_model_name=run.model_name,
         requested_model_version=run.model_version,
     )
     det_meta = detector.metadata
+    ensure_detector_matches(
+        det_meta,
+        requested_model_name=run.model_name,
+        requested_model_version=run.model_version,
+    )
     paint_segmenter = load_paint_segmenter(settings)
     paint_meta = paint_segmenter.metadata
     survey = queue.get_survey_record(video.survey_id)
-
-    if seg_idx == 0 and det_meta.fallback_reason:
-        queue.log_event(
-            org_id=job["org_id"],
-            run_id=run_id,
-            job_id=job["id"],
-            from_status="procesando",
-            to_status="procesando",
-            message=det_meta.fallback_reason,
-            metadata={"detector_mode": "mock", "fallback": True},
-        )
 
     if seg_idx == 0 and paint_meta.fallback_reason:
         queue.log_event(
@@ -961,32 +1126,45 @@ def handle_detect_defects(
         )
 
     segment_frames = queue.list_run_frames_for_segment(run_id, start_ms, end_ms)
-    frame_inputs: list[FrameDetectionInput] = []
+    detection_rows: list[dict[str, Any]] = []
     paint_rows: list[dict[str, Any]] = []
-    frame_lrs_by_id: dict[str, tuple[float | None, bool, str | None]] = {}
     t_det_start = time.monotonic()
 
     for seq_idx, row in enumerate(segment_frames):
         _check_aborted(is_aborted)
         ts_ms = int(row["timestamp_ms"])
-        local_jpeg = Path(settings.worker_cache_dir) / "frames" / run_id / f"frame_{ts_ms:010d}.jpg"
+        local_jpeg = _local_frame_path(settings, run_id, ts_ms)
+        # Auditoría A-06: un fotograma listado y ausente no se saltea en silencio.
         if not local_jpeg.is_file():
-            continue
+            raise RuntimeError(
+                f"Falta el fotograma local {local_jpeg.name} del tramo {seg_idx}; "
+                "la detección no puede seguir sin él."
+            )
         bgr = cv2.imdecode(np.fromfile(str(local_jpeg), dtype=np.uint8), cv2.IMREAD_COLOR)
         if bgr is None:
-            continue
+            raise RuntimeError(
+                f"No se pudo leer el fotograma local {local_jpeg.name} del tramo {seg_idx}."
+            )
 
-        frame_key = f"{video.id}:{row['sha256']}:{seg_idx}:{seq_idx}"
-        if det_meta.is_simulated:
-            # Clave secuencial determinista para agrupar bursts simulados en prueba local
-            frame_key = f"{video.id}:{row['frame_index']}:{seq_idx}"
-
-        frame_lrs_by_id[str(row["id"])] = (
-            float(row["axis_distance_m"]) if row.get("axis_distance_m") is not None else None,
-            bool(row.get("is_off_route", False)),
-            row.get("detected_direction"),
-        )
+        frame_key = _detection_frame_key(video.id, row, seg_idx, seq_idx, det_meta.is_simulated)
         detections = detector.detect(bgr, frame_key=frame_key)
+        for det_idx, det in enumerate(detections):
+            detection_rows.append(
+                {
+                    "org_id": video.org_id,
+                    "run_id": run_id,
+                    "frame_id": row["id"],
+                    "detection_index": det_idx,
+                    "rdd_code": det.rdd_code,
+                    "class_code": det.class_code,
+                    "indicator_group": det.indicator_group,
+                    "confidence": det.confidence,
+                    "bbox_xyxy": det.bbox_xyxy,
+                    "proposed_severity": det.proposed_severity,
+                    "model_name": det_meta.model_name,
+                    "model_version": det_meta.model_version,
+                }
+            )
         paint_res = paint_segmenter.segment(
             bgr, frame_key=f"{video.id}:{row['frame_index']}:{seq_idx}"
         )
@@ -1002,6 +1180,8 @@ def handle_detect_defects(
                 "mask_zlib": paint_res.mask_zlib,
                 "mask_sha256": paint_res.mask_sha256,
                 "edge_line_continuity_pct": paint_res.edge_line_continuity_pct,
+                "edge_left_pct": paint_res.edge_left_pct,
+                "edge_right_pct": paint_res.edge_right_pct,
                 "center_line_continuity_pct": paint_res.center_line_continuity_pct,
                 "other_marking_continuity_pct": paint_res.other_marking_continuity_pct,
                 "estimation_note": paint_res.estimation_note,
@@ -1011,126 +1191,25 @@ def handle_detect_defects(
                 "license_status": paint_meta.license_status,
             }
         )
-        frame_inputs.append(
-            FrameDetectionInput(
-                frame_id=row["id"],
-                frame_index=int(row["frame_index"]),
-                timestamp_ms=ts_ms,
-                survey_timestamp_ms=int(row["survey_timestamp_ms"]),
-                storage_path=row["storage_path"],
-                sha256=row["sha256"],
-                width=int(row["width"] or bgr.shape[1]),
-                height=int(row["height"] or bgr.shape[0]),
-                lat=float(row["lat"]) if row["lat"] is not None else None,
-                lon=float(row["lon"]) if row["lon"] is not None else None,
-                chainage_km=(
-                    float(row["chainage_km"]) if row["chainage_km"] is not None else None
-                ),
-                chainage_is_estimated=bool(row["chainage_is_estimated"]),
-                position_confidence=row["position_confidence"],
-                captured_at=row["captured_at"],
-                blur_score=float(row["blur_score"] or 0.0),
-                detections=detections,
-            )
-        )
 
-    grouped = group_consecutive_detections(
-        frame_inputs,
-        max_distance_m=settings.group_max_distance_meters,
-        max_frame_gap=settings.group_max_frame_gap,
-        max_time_gap_ms=settings.group_max_time_gap_ms,
-    )
-
-    service_key = settings.supabase_service_role_key.get_secret_value()
-    uploaded_frame_ids: set[str] = set()
-    obs_rows: list[dict[str, Any]] = []
-    det_counter_by_frame: dict[str, int] = {}
-
-    for group in grouped:
-        _check_aborted(is_aborted)
-        rep = group.representative_frame
-        rep_id_str = str(rep.frame_id)
-        if rep_id_str not in uploaded_frame_ids:
-            local_jpeg = (
-                Path(settings.worker_cache_dir)
-                / "frames"
-                / run_id
-                / f"frame_{rep.timestamp_ms:010d}.jpg"
-            )
-            if local_jpeg.is_file():
-                upload_evidence_frame(
-                    supabase_url=settings.supabase_url,
-                    service_role_key=service_key,
-                    storage_path=rep.storage_path,
-                    jpeg_bytes=local_jpeg.read_bytes(),
-                )
-                queue.mark_frame_uploaded_evidence(rep.frame_id)
-            uploaded_frame_ids.add(rep_id_str)
-
-        det_idx = det_counter_by_frame.get(rep_id_str, 0)
-        det_counter_by_frame[rep_id_str] = det_idx + 1
-        det = group.detection
-        axis_dist_m, is_off_route, detected_dir = frame_lrs_by_id.get(
-            rep_id_str, (None, False, None)
-        )
-
-        obs_rows.append(
-            {
-                "org_id": video.org_id,
-                "survey_id": video.survey_id,
-                "video_id": video.id,
-                "run_id": run_id,
-                "frame_id": rep.frame_id,
-                "detection_index": det_idx,
-                "indicator_group": det.indicator_group,
-                "class_code": det.class_code,
-                "proposed_severity": det.proposed_severity,
-                "confidence": det.confidence,
-                "bbox": detection_bbox_json(det),
-                "metrics": {
-                    "rdd_code": det.rdd_code,
-                    "grouped_frames_count": group.grouped_frames_count,
-                    "is_simulated": det_meta.is_simulated,
-                    "timestamp_ms": rep.timestamp_ms,
-                    "frame_width": rep.width,
-                    "frame_height": rep.height,
-                    "axis_distance_m": axis_dist_m,
-                    "is_off_route": is_off_route,
-                    "detected_direction": detected_dir,
-                },
-                "lon": rep.lon,
-                "lat": rep.lat,
-                "chainage_km": rep.chainage_km,
-                "chainage_is_estimated": True,
-                "position_confidence": rep.position_confidence,
-                "axis_distance_m": axis_dist_m,
-                "is_off_route": is_off_route,
-                "detected_direction": detected_dir,
-                "observed_at": rep.captured_at,
-                "model_name": det_meta.model_name,
-                "model_version": det_meta.model_version,
-            }
-        )
-
-    inserted_obs = queue.insert_observations(obs_rows)
+    queue.insert_frame_detections(detection_rows)
     queue.insert_frame_paint_metrics(paint_rows)
     elapsed_ms = max(1, int(round((time.monotonic() - t_det_start) * 1000)))
-    total_obs_count = queue.update_run_detection_metrics(
-        run_id,
-        segment_index=seg_idx,
-        model_name=det_meta.model_name,
-        model_version=det_meta.model_version,
-        license_status=det_meta.license_status,
-        processing_ms_delta=elapsed_ms,
-        detector_mode="simulated" if det_meta.is_simulated else "onnx",
-        detector_notice=det_meta.fallback_reason,
-        confidence_threshold=det_meta.confidence_threshold,
-    )
 
-    detect_pending = queue.count_pending_jobs(
-        run_id, job["id"], exclude_job_types=["render_labeled_video"]
-    )
-    if detect_pending == 0:
+    # Auditoría M-14 / B-06: la base elige, con la corrida bloqueada, un único trabajo que
+    # agrupa todas las detecciones de la corrida (también las que cruzan el corte de tramos).
+    must_group = queue.finish_detection_segment(job["id"], settings.worker_id)
+    uploaded = 0
+    if must_group:
+        _inserted, uploaded = _group_run_observations(
+            job=job,
+            queue=queue,
+            settings=settings,
+            run_id=run_id,
+            video=video,
+            det_meta=det_meta,
+            is_aborted=is_aborted,
+        )
         paint_seg_count = 0
         if survey.route_id is not None:
             metric_rows = queue.list_run_paint_metrics_with_chainage(run_id)
@@ -1169,40 +1248,45 @@ def handle_detect_defects(
             message="Consolidando observaciones agrupadas e índices geoespaciales",
         )
 
-    total_remaining = queue.count_pending_jobs(run_id, job["id"])
-    if total_remaining == 0:
-        completion_note = (
-            f"Tramo {seg_idx} completado; sin observaciones detectadas en la corrida."
+    total_obs_count = queue.update_run_detection_metrics(
+        run_id,
+        segment_index=seg_idx,
+        license_status=det_meta.license_status,
+        processing_ms_delta=elapsed_ms,
+        detector_mode="simulated" if det_meta.is_simulated else "onnx",
+        detector_notice=det_meta.fallback_reason,
+        confidence_threshold=det_meta.confidence_threshold,
+    )
+
+    if must_group:
+        message = (
+            f"Tramo {seg_idx} completado y corrida agrupada: sin observaciones detectadas."
             if total_obs_count == 0
             else (
-                f"Tramo {seg_idx} completado; {total_obs_count} observación(es) "
-                "lista(s) para revisión profesional."
+                f"Tramo {seg_idx} completado y corrida agrupada: {total_obs_count} "
+                f"observación(es) lista(s) para revisión profesional ({uploaded} evidencia(s) "
+                "subida(s))."
             )
         )
-        queue.complete_job(
-            job["id"],
-            settings.worker_id,
-            next_jobs=[],
-            run_status="revision_pendiente",
-            event_message=completion_note,
+    else:
+        message = (
+            f"Tramo {seg_idx} analizado: {len(detection_rows)} detección(es); se agrupan al "
+            "terminar todos los tramos."
         )
+    queue.complete_job(
+        job["id"],
+        settings.worker_id,
+        next_jobs=[],
+        event_message=message,
+        settle_run=True,
+    )
+    if queue.get_run_record(run_id).status == "revision_pendiente":
         cleanup_video_cache(
             settings.worker_cache_dir,
             sha256=video.sha256,
             video_id=str(video.id),
             run_id=run_id,
             remove_local_frames=True,
-        )
-    else:
-        queue.complete_job(
-            job["id"],
-            settings.worker_id,
-            next_jobs=[],
-            run_status="procesando",
-            event_message=(
-                f"Tramo {seg_idx} analizado: {inserted_obs} observación(es) agrupada(s) "
-                f"({len(uploaded_frame_ids)} evidencia(s) subida(s))."
-            ),
         )
 
 
@@ -1216,6 +1300,13 @@ def handle_render_labeled_video(
     _check_aborted(is_aborted)
     run_id = str(job["run_id"])
     video = queue.get_video_record(job["video_id"])
+
+    # Auditoría M-15: la fila de video_derivatives es inmutable. Si ya existe (un intento
+    # anterior subió y registró el archivo), no se vuelve a generar ni a subir.
+    if queue.get_video_derivative(run_id, "labeled_1080p_h264") is not None:
+        _settle_render(job, queue, settings, run_id, video, "Video rotulado ya registrado.")
+        return
+
     survey = queue.get_survey_record(video.survey_id)
     chapters = queue.list_survey_videos(video.survey_id)
 
@@ -1291,7 +1382,12 @@ def handle_render_labeled_video(
     )
 
     out_path = Path(settings.worker_cache_dir) / f"deriv_{run_id}.mp4"
-    storage_path = f"{video.org_id}/{video.survey_id}/{run_id}/labeled_1080p.mp4"
+    # M-15: ruta única por trabajo e intento; nunca se sobrescribe un derivado ya subido.
+    attempt = int(job.get("attempts") or 1)
+    storage_path = (
+        f"{video.org_id}/{video.survey_id}/{run_id}/"
+        f"labeled_1080p-{str(job['id'])[:8]}-a{attempt}.mp4"
+    )
     service_key = settings.supabase_service_role_key.get_secret_value()
 
     def _on_progress(pct: int) -> None:
@@ -1359,20 +1455,37 @@ def handle_render_labeled_video(
     finally:
         out_path.unlink(missing_ok=True)
 
-    total_remaining = queue.count_pending_jobs(run_id, job["id"])
-    next_status = "revision_pendiente" if total_remaining == 0 else "procesando"
-    queue.complete_job(
-        job["id"],
-        settings.worker_id,
-        next_jobs=[],
-        run_status=next_status,
-        event_message=(
+    _settle_render(
+        job,
+        queue,
+        settings,
+        run_id,
+        video,
+        (
             f"Video rotulado 1080p H.264 generado en {rendered.encoding_ms / 1000.0:.1f} s "
             f"({rendered.file_size_bytes / (1024 * 1024):.1f} MB, "
             f"SHA-256 {rendered.sha256[:12]}…)."
         ),
     )
-    if total_remaining == 0:
+
+
+def _settle_render(
+    job: dict[str, Any],
+    queue: QueueClient,
+    settings: WorkerSettings,
+    run_id: str,
+    video: VideoRecord,
+    message: str,
+) -> None:
+    # Auditoría M-14: la base decide si era el último trabajo, con la corrida bloqueada.
+    queue.complete_job(
+        job["id"],
+        settings.worker_id,
+        next_jobs=[],
+        event_message=message,
+        settle_run=True,
+    )
+    if queue.get_run_record(run_id).status == "revision_pendiente":
         cleanup_video_cache(
             settings.worker_cache_dir,
             sha256=video.sha256,

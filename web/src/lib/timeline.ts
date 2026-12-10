@@ -24,13 +24,18 @@ export interface TimelinePavementSegment {
   by_validation: Record<string, number>;
 }
 
+// Auditoría M-12: además del borde (promedio de los lados evaluables) se informa cada lado.
+export type PaintMarkingType = "borde" | "borde_izquierdo" | "borde_derecho" | "eje" | "otras";
+// Tipos que entran al promedio de la celda (los lados ya están incluidos en «borde»).
+const PAINT_AVERAGE_TYPES: ReadonlySet<PaintMarkingType> = new Set(["borde", "eje", "otras"]);
+
 export interface TimelinePaintSegment {
   survey_id: string;
   run_id: string;
   segment_km_start: number;
   segment_km_end: number;
   segment_length_m: number;
-  marking_type: "borde" | "eje" | "otras";
+  marking_type: PaintMarkingType;
   avg_visible_continuity_pct: number;
   frames_count: number;
   is_simulated: boolean;
@@ -59,7 +64,7 @@ export interface TimelineCell {
   byClass: Record<string, number>;
   byValidation: Record<string, number>;
   paintContinuityAvg: number | null;
-  paintByType: Partial<Record<"borde" | "eje" | "otras", number>>;
+  paintByType: Partial<Record<PaintMarkingType, number>>;
   hasSimulated: boolean;
   healthState: CellHealthState;
 }
@@ -157,15 +162,17 @@ export function buildTimelineMatrix(payload: RouteTimelinePayload): TimelineMatr
 
       const activeObservations = pav ? Number(pav.active_observations) : 0;
       const validatedObservations = pav ? Number(pav.validated_observations) : 0;
-      const paintByType: Partial<Record<"borde" | "eje" | "otras", number>> = {};
+      const paintByType: Partial<Record<PaintMarkingType, number>> = {};
       let paintSum = 0;
       let paintCount = 0;
       let paintSim = false;
       for (const row of paintRows) {
         const val = Number(row.avg_visible_continuity_pct);
         paintByType[row.marking_type] = val;
-        paintSum += val;
-        paintCount += 1;
+        if (PAINT_AVERAGE_TYPES.has(row.marking_type)) {
+          paintSum += val;
+          paintCount += 1;
+        }
         if (row.is_simulated) paintSim = true;
       }
       const paintContinuityAvg =

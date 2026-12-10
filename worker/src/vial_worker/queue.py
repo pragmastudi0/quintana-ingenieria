@@ -23,6 +23,10 @@ def _json_default(value: Any) -> Any:
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
+def _opt_float(value: Any) -> float | None:
+    return None if value is None else float(value)
+
+
 @dataclass(frozen=True)
 class VideoRecord:
     id: UUID
@@ -135,13 +139,18 @@ class QueueClient:
         next_jobs: list[dict[str, Any]] | None = None,
         run_status: str | None = None,
         event_message: str | None = None,
+        *,
+        settle_run: bool = False,
     ) -> dict[str, Any]:
+        """Cierra el trabajo. Con settle_run=True la base decide el estado de la corrida
+        (revision_pendiente si no queda otro trabajo, procesando si queda) con la corrida
+        bloqueada; auditoría M-14."""
         payload_json = json.dumps(next_jobs or [], default=_json_default)
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "select * from public.complete_job(%s::uuid, %s, %s::jsonb, %s, %s)",
-                    (str(job_id), worker_id, payload_json, run_status, event_message),
+                    "select * from public.complete_job(%s::uuid, %s, %s::jsonb, %s, %s, %s)",
+                    (str(job_id), worker_id, payload_json, run_status, event_message, settle_run),
                 )
                 row = cur.fetchone()
             conn.commit()
@@ -166,6 +175,18 @@ class QueueClient:
             if not row:
                 raise RuntimeError(f"mark_job_not_implemented no devolvió fila para {job_id}")
             return row
+
+    def finish_detection_segment(self, job_id: UUID | str, worker_id: str) -> bool:
+        """Marca el tramo como detectado y dice si este trabajo agrupa la corrida (M-14)."""
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "select public.finish_detection_segment(%s::uuid, %s) as must_group",
+                    (str(job_id), worker_id),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        return bool(row and row["must_group"])
 
     def fail_job(
         self,
@@ -754,7 +775,8 @@ class QueueClient:
                           geom, chainage_km, chainage_is_estimated,
                           position_confidence, axis_distance_m, is_off_route,
                           detected_direction, observed_at,
-                          model_name, model_version
+                          model_name, model_version,
+                          chainage_start_km, chainage_end_km
                         )
                         values (
                           %s::uuid, %s::uuid, %s::uuid, %s::uuid, %s::uuid,
@@ -768,6 +790,7 @@ class QueueClient:
                           end,
                           %s, %s,
                           %s, %s, %s,
+                          %s, %s,
                           %s, %s,
                           %s, %s
                         )
@@ -799,6 +822,8 @@ class QueueClient:
                             row["observed_at"],
                             row["model_name"],
                             row["model_version"],
+                            row.get("chainage_start_km"),
+                            row.get("chainage_end_km"),
                         ),
                     )
                     inserted += cur.rowcount
@@ -810,8 +835,6 @@ class QueueClient:
         run_id: UUID | str,
         *,
         segment_index: int,
-        model_name: str,
-        model_version: str,
         license_status: str,
         processing_ms_delta: int,
         detector_mode: str,
@@ -889,8 +912,6 @@ class QueueClient:
                     """
                     update public.processing_runs
                     set
-                      model_name = %s,
-                      model_version = %s,
                       license_status = %s,
                       detections_count = %s,
                       processing_ms_total = %s,
@@ -899,8 +920,6 @@ class QueueClient:
                     where id = %s::uuid
                     """,
                     (
-                        model_name,
-                        model_version,
                         license_status,
                         obs_cnt,
                         total_ms,
@@ -1002,14 +1021,16 @@ class QueueClient:
                           mask_width, mask_height, mask_zlib, mask_sha256,
                           edge_line_continuity_pct, center_line_continuity_pct,
                           other_marking_continuity_pct, estimation_note,
-                          is_simulated, model_name, model_version, license_status
+                          is_simulated, model_name, model_version, license_status,
+                          edge_left_pct, edge_right_pct
                         )
                         values (
                           %s::uuid, %s::uuid, %s::uuid, %s::uuid, %s::uuid,
                           %s, %s, %s, %s,
                           %s, %s,
                           %s, %s,
-                          %s, %s, %s, %s
+                          %s, %s, %s, %s,
+                          %s, %s
                         )
                         on conflict (run_id, frame_id) do nothing
                         """,
@@ -1023,14 +1044,16 @@ class QueueClient:
                             int(row["mask_height"]),
                             row["mask_zlib"],
                             row["mask_sha256"],
-                            float(row["edge_line_continuity_pct"]),
-                            float(row["center_line_continuity_pct"]),
+                            _opt_float(row.get("edge_line_continuity_pct")),
+                            _opt_float(row.get("center_line_continuity_pct")),
                             float(row["other_marking_continuity_pct"]),
                             row["estimation_note"],
                             bool(row["is_simulated"]),
                             row["model_name"],
                             row["model_version"],
                             row["license_status"],
+                            _opt_float(row.get("edge_left_pct")),
+                            _opt_float(row.get("edge_right_pct")),
                         ),
                     )
                     inserted += cur.rowcount
@@ -1046,6 +1069,8 @@ class QueueClient:
                       fpm.frame_id,
                       fpm.edge_line_continuity_pct::float as edge_line_continuity_pct,
                       fpm.center_line_continuity_pct::float as center_line_continuity_pct,
+                      fpm.edge_left_pct::float as edge_left_pct,
+                      fpm.edge_right_pct::float as edge_right_pct,
                       fpm.other_marking_continuity_pct::float as other_marking_continuity_pct,
                       fpm.is_simulated,
                       fpm.model_name,
@@ -1329,6 +1354,104 @@ class QueueClient:
                     updated += cur.rowcount
             conn.commit()
         return updated
+
+    def get_video_derivative(
+        self, run_id: UUID | str, derivative_type: str
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select id, storage_path, sha256
+                    from public.video_derivatives
+                    where run_id = %s::uuid and derivative_type = %s
+                    """,
+                    (str(run_id), derivative_type),
+                )
+                return cur.fetchone()
+
+    def insert_frame_detections(self, rows: list[dict[str, Any]]) -> int:
+        """Guarda las detecciones crudas de un tramo (idempotente al reintentar; B-06)."""
+        if not rows:
+            return 0
+        inserted = 0
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                for row in rows:
+                    cur.execute(
+                        """
+                        insert into public.frame_detections (
+                          org_id, run_id, frame_id, detection_index, rdd_code, class_code,
+                          indicator_group, confidence, bbox_xyxy, proposed_severity,
+                          model_name, model_version
+                        )
+                        values (
+                          %s::uuid, %s::uuid, %s::uuid, %s, %s, %s,
+                          %s, %s, %s, %s,
+                          %s, %s
+                        )
+                        on conflict (run_id, frame_id, detection_index) do nothing
+                        """,
+                        (
+                            str(row["org_id"]),
+                            str(row["run_id"]),
+                            str(row["frame_id"]),
+                            int(row["detection_index"]),
+                            row["rdd_code"],
+                            row["class_code"],
+                            row["indicator_group"],
+                            float(row["confidence"]),
+                            [int(v) for v in row["bbox_xyxy"]],
+                            row.get("proposed_severity"),
+                            row["model_name"],
+                            row["model_version"],
+                        ),
+                    )
+                    inserted += cur.rowcount
+            conn.commit()
+        return inserted
+
+    def list_run_frames_with_detections(self, run_id: UUID | str) -> list[dict[str, Any]]:
+        """Todos los fotogramas de la corrida con sus detecciones crudas, en orden (B-06)."""
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select
+                      vf.id, vf.frame_index, vf.timestamp_ms, vf.survey_timestamp_ms,
+                      vf.storage_path, vf.sha256, vf.width, vf.height,
+                      vf.chainage_km::float as chainage_km, vf.chainage_is_estimated,
+                      vf.position_confidence, vf.axis_distance_m::float as axis_distance_m,
+                      vf.is_off_route, vf.detected_direction,
+                      vf.blur_score::float as blur_score, vf.captured_at,
+                      extensions.ST_Y(vf.geom) as lat,
+                      extensions.ST_X(vf.geom) as lon,
+                      coalesce(
+                        (
+                          select jsonb_agg(
+                            jsonb_build_object(
+                              'detection_index', fd.detection_index,
+                              'rdd_code', fd.rdd_code,
+                              'class_code', fd.class_code,
+                              'indicator_group', fd.indicator_group,
+                              'confidence', fd.confidence::float,
+                              'bbox_xyxy', to_jsonb(fd.bbox_xyxy),
+                              'proposed_severity', fd.proposed_severity
+                            )
+                            order by fd.detection_index
+                          )
+                          from public.frame_detections fd
+                          where fd.run_id = vf.run_id and fd.frame_id = vf.id
+                        ),
+                        '[]'::jsonb
+                      ) as detections
+                    from public.video_frames vf
+                    where vf.run_id = %s::uuid
+                    order by vf.timestamp_ms asc
+                    """,
+                    (str(run_id),),
+                )
+                return list(cur.fetchall())
 
     def insert_video_derivative(self, row: dict[str, Any]) -> UUID:
         with self._connect() as conn:

@@ -19,6 +19,7 @@ from onnx import TensorProto, helper
 from psycopg.rows import dict_row
 
 from vial_worker.config import WorkerSettings
+from vial_worker.detector import DetectorUnavailableError
 from vial_worker.handlers import handle_detect_defects, handle_extract_frames
 from vial_worker.queue import QueueClient
 from vial_worker.runner import WorkerRunner
@@ -681,7 +682,7 @@ def test_non_recoverable_error_stops_on_first_attempt() -> None:
         _cleanup_fixture(DATABASE_URL, fx)
 
 
-def test_detect_defects_persists_onnx_threshold_and_falls_back_to_mock(
+def test_detect_defects_persists_onnx_threshold_and_fails_without_model(
     tmp_path: Path, monkeypatch
 ) -> None:
     """Con ONNX presente guarda modelo/umbral/internal_review; sin modelo cae a mock."""
@@ -833,7 +834,8 @@ def test_detect_defects_persists_onnx_threshold_and_falls_back_to_mock(
         assert j_det_1 is not None
         handle_detect_defects(j_det_1, q, settings_real, lambda: False)
 
-        # 2) Corrida pidiendo modelo real pero sin .onnx -> fallback a mock con aviso
+        # 2) Corrida pidiendo modelo real pero sin .onnx -> error, sin caer al simulado
+        #    (auditoría M-13, decisión del usuario 2026-12-10: siempre real).
         shutil.copy2(backup_video, tmp_path / f"{fx.video_id}-{real_sha}.video")
         run_fb = _enqueue_as_user(
             DATABASE_URL,
@@ -877,7 +879,8 @@ def test_detect_defects_persists_onnx_threshold_and_falls_back_to_mock(
         handle_extract_frames(j_ext_2, q, settings_fb, lambda: False)
         j_det_2 = q.claim_next_job("w-fb", lease_seconds=60, job_types=["detect_defects"])
         assert j_det_2 is not None
-        handle_detect_defects(j_det_2, q, settings_fb, lambda: False)
+        with pytest.raises(DetectorUnavailableError, match="missing.onnx"):
+            handle_detect_defects(j_det_2, q, settings_fb, lambda: False)
 
         with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
             row_real = conn.execute(
@@ -905,10 +908,9 @@ def test_detect_defects_persists_onnx_threshold_and_falls_back_to_mock(
         assert float(row_real["quality_summary"]["confidence_threshold"]) == 0.25
 
         assert row_fb is not None
-        assert row_fb["model_name"] == "mock"
-        assert row_fb["is_simulated"] is True
-        assert row_fb["license_status"] == "simulated"
-        assert "simulado" in str(row_fb["quality_summary"]["detector_notice"]).lower()
+        assert row_fb["model_name"] == "rfdetr-small-rdd2022"
+        assert row_fb["model_version"] == "0.1.0-fallback"
+        assert row_fb["is_simulated"] is False
     finally:
         _cleanup_fixture(DATABASE_URL, fx)
 

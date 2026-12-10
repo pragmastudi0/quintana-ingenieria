@@ -80,3 +80,33 @@ Registro cronológico de las decisiones técnicas, operativas y de producto toma
   - Cinco minutos detenido con ruido de 2 m sumaban unos 1046 m falsos y, de paso, desactivaban el filtro de detenido (auditoría M-08).
   - Los márgenes de 10 s contra 1 s y el redondeo de la distancia del mojón hacían discrepar a Python y TS (auditoría B-07).
 - **Diferencia que se mantiene:** dentro de un hueco del GPS mayor a `max_gap`, el muestreo para ubicar mojones (`GpxTrackIndex` y web) admite instantes a `max_gap` o menos de un punto real. El muestreo de fotogramas (`interpolate_position`) no interpola a través del hueco. Cada criterio está fijado por tests existentes y la auditoría no lo objetaba.
+
+### 2026-12-10 — Detector fijo por corrida y sin caída al simulado
+- **Decisión:** el worker carga exactamente el modelo que pide la corrida (`processing_runs.model_name` y `model_version`). Si falta `MODEL_PATH`, no se puede cargar o sus metadatos traen otro nombre o versión, el trabajo falla como error **no recuperable**. Ya no se cae a `MockDetector` ni se reescribe `model_name` tramo por tramo. `MockDetector` solo corre en corridas creadas explícitamente con modelo `mock`, que la web no ofrece.
+- **Por qué:** con varios workers configurados distinto, una corrida «real» podía terminar con tramos simulados o con otra versión del modelo (auditoría M-13). El usuario pidió que nada sea simulado: siempre real.
+
+### 2026-12-10 — Agrupamiento de detecciones por corrida y por posición de la caja
+- **Decisión:**
+  - Cada tramo guarda sus detecciones crudas en `frame_detections`.
+  - El último tramo en terminar agrupa la corrida entera, una sola vez. Lo elige `finish_detection_segment` con la corrida bloqueada.
+  - Una detección se asocia al grupo de su clase cuya última caja queda donde se espera tras el avance del vehículo: el centro baja hasta 0,40 del alto del cuadro y sube a lo sumo 0,03; el corrimiento lateral tolerado es 0,10 más 0,6 veces lo que bajó.
+  - Puede haber varios grupos activos por clase.
+  - Ningún grupo supera `GROUP_MAX_LENGTH_METERS` (25 m, configurable) desde su primer fotograma.
+  - Cada observación guarda `chainage_start_km` y `chainage_end_km`.
+- **Por qué:** con un único grupo por clase, dos baches lado a lado quedaban como uno y 26 baches cada 8 m como uno (auditoría A-07). Agrupar por tramo duplicaba un deterioro en el corte entre tramos (B-06).
+
+### 2026-12-10 — Pintura por lado y «no evaluable»
+- **Decisión:**
+  - El método clásico ubica cada línea blanca por su posición relativa a las demás. Con eje amarillo, lo de su izquierda es borde izquierdo y lo de su derecha, borde derecho. Sin amarillo, las líneas de los extremos son los bordes y las del medio, el eje.
+  - Se informa `edge_left_pct` y `edge_right_pct` por separado, y `edge_line_continuity_pct` es el promedio de los lados evaluables.
+  - Asfalto visible sin línea cuenta 0 %. `null` solo cuando la zona no se puede leer: luminancia mediana menor a 20 o mayor a 240 en más de la mitad de las filas.
+  - Los agregados de 100 m ignoran los `null` y suman `borde_izquierdo` y `borde_derecho`.
+- **Por qué:** con cortes fijos en x, un solo borde daba 100 % y el eje en curva daba 0 % (auditoría M-12). El criterio de 0 % contra `null` lo definió el usuario: una línea borrada es justamente el deterioro a informar.
+
+### 2026-12-10 — Cierre de corrida dentro de `complete_job` y caché del worker
+- **Decisión:**
+  - `complete_job(..., p_settle_run => true)` decide con la corrida bloqueada si era el último trabajo: pasa a `revision_pendiente` o sigue en `procesando`. Nunca pisa un error ni una corrida finalizada.
+  - Los fotogramas locales solo se borran cuando la corrida termina o se cancela de verdad. Ante un SIGTERM, el trabajo vuelve a la cola con sus fotogramas.
+  - Después de cada trabajo corre un recolector de caché por antigüedad (`CACHE_MAX_AGE_HOURS`, 72 h) y por tamaño (`CACHE_MAX_BYTES`, 50 GiB).
+  - El video rotulado se sube a una ruta por intento y sin `x-upsert`. Si ya existe su fila en `video_derivatives`, no se vuelve a generar.
+- **Por qué:** auditoría M-14 (la corrida podía quedar en `procesando` para siempre), A-06 (falsos negativos silenciosos tras reiniciar), M-09 (disco lleno) y M-15 (hash registrado distinto del archivo).
