@@ -1,6 +1,3 @@
-export const PILOT_WARNING_BANNER =
-  "Modelo en prueba – resultados no validados";
-
 export const SIMULATED_RESULT_BANNER =
   "Resultado simulado – no es una detección real";
 

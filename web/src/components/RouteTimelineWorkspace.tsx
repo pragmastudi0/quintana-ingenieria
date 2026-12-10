@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { BeforeAfterComparator } from "@/components/BeforeAfterComparator";
 import {
-  PILOT_WARNING_BANNER,
   PRODUCT_LIMITATIONS_TEXT,
   SIMULATED_RESULT_BANNER,
   formatPaintMethodLabel,
@@ -85,7 +84,7 @@ export function RouteTimelineWorkspace({
 
       {hasAnySimulated && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-950">
-          {SIMULATED_RESULT_BANNER} · {PILOT_WARNING_BANNER}
+          {SIMULATED_RESULT_BANNER}
         </div>
       )}
 

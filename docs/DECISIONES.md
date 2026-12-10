@@ -141,3 +141,8 @@ Registro cronológico de las decisiones técnicas, operativas y de producto toma
   - **GeoJSON:** propiedades `suggested_severity`, `suggested_severity_note` y `validated_severity`.
   - **PDF del informe:** no lleva severidad.
 - **Por qué:** decisión del usuario. La severidad derivada de la confianza no es una medición del deterioro.
+
+### 2026-12-10 — Sin aviso fijo «Modelo en prueba»
+- **Decisión:** se quita el aviso fijo «Modelo en prueba – resultados no validados» de todas las pantallas (incluido el login) y la constante `PILOT_WARNING_BANNER`. Se mantienen el aviso de resultado simulado y el estado de licencia `internal_review` de cada corrida.
+- **Por qué:** decisión del usuario (ingeniero responsable). El aviso era fijo, no dependía de ningún estado, y la validación profesional ya la registra el flujo de validación.
+- **Tests adaptados:** `web/src/__tests__/domain.test.ts` y `LoginForm.test.tsx` dejaron de exigir el aviso (sacada esa aserción, el resto igual). Nuevo `no-pilot-banner.test.tsx`.

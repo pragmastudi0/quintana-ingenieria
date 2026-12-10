@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  PILOT_WARNING_BANNER,
   PROCESSING_STATUS_LABELS,
   PRODUCT_LIMITATIONS_TEXT,
   SIMULATED_RESULT_BANNER,
@@ -9,8 +8,7 @@ import {
 } from "@/lib/domain";
 
 describe("domain rules for Etapa 1", () => {
-  it("keeps mandatory pilot and simulation disclaimers", () => {
-    expect(PILOT_WARNING_BANNER).toBe("Modelo en prueba – resultados no validados");
+  it("keeps mandatory simulation disclaimer and product limitations", () => {
     expect(SIMULATED_RESULT_BANNER).toBe(
       "Resultado simulado – no es una detección real",
     );

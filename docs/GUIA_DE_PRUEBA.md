@@ -111,7 +111,7 @@ Asegurate de tener abierto **Docker Desktop** y trabajá desde `/Users/gaspar/qu
 | **Factor de escala `f` (2 mojones)** | Entre `0,95` y `1,05` (fuera de ese rango aparece advertencia). |
 | **Desvío vs mojones de ruta** | `≤ 50 m` (si supera `50 m`, la UI avisa). |
 | **Confianza espacial** | **`B`** entre 2 mojones con hora real (o LRS ≥ 2 mojones); **`C`** con 1 mojón, extrapolación o video sin `creation_time`; **`none`** sin GPS; **nunca `A`**. |
-| **Banners visibles** | Siempre *«Modelo en prueba – resultados no validados»*; además *«Resultado simulado – no es una detección real»* si usó `MockDetector`. |
+| **Banners visibles** | *«Resultado simulado – no es una detección real»* si usó `MockDetector`; estado de licencia si la corrida está en `internal_review`. |
 
 ---
 

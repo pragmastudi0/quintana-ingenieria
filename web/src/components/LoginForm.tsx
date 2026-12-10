@@ -3,7 +3,6 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { PILOT_WARNING_BANNER } from "@/lib/domain";
 
 interface LoginFormProps {
   supabaseConfigured: boolean;
@@ -53,10 +52,6 @@ export function LoginForm({ supabaseConfigured }: LoginFormProps) {
 
   return (
     <div className="w-full max-w-md rounded-2xl border border-[#D8D4CA] bg-white p-8 shadow-sm">
-      <div className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
-        {PILOT_WARNING_BANNER}
-      </div>
-
       <div className="mb-6">
         <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
           Etapa 1 · Prototipo funcional

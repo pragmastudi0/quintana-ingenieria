@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
   DEFAULT_CAMERA_MODEL,
-  PILOT_WARNING_BANNER,
 } from "@/lib/domain";
 
 export interface RouteOption {
@@ -152,9 +151,6 @@ export function NewSurveyForm({ orgId, orgName, routes }: NewSurveyFormProps) {
             Nuevo relevamiento vial
           </h2>
         </div>
-        <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
-          {PILOT_WARNING_BANNER}
-        </span>
       </div>
 
       <div className="space-y-3">

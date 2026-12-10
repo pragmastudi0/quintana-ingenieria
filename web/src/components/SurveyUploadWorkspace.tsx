@@ -19,7 +19,6 @@ import type { ChainageDirection } from "@/lib/chainage";
 import {
   DEFAULT_PAVEMENT_MODEL_NAME,
   DEFAULT_PAVEMENT_MODEL_VERSION,
-  PILOT_WARNING_BANNER,
 } from "@/lib/domain";
 import { createClient } from "@/lib/supabase/client";
 import { getSupabaseEnv } from "@/lib/supabase/env";
@@ -792,9 +791,6 @@ export function SurveyUploadWorkspace({
               Videos del relevamiento
             </h2>
           </div>
-          <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
-            {PILOT_WARNING_BANNER}
-          </span>
         </div>
 
         <div

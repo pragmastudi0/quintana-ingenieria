@@ -11,7 +11,6 @@ import { ResultsMap } from "@/components/ResultsMap";
 import { VideoOverlayPlayer } from "@/components/VideoOverlayPlayer";
 import type { ChainageDirection } from "@/lib/chainage";
 import {
-  PILOT_WARNING_BANNER,
   PROCESSING_STATUS_LABELS,
   SIMULATED_RESULT_BANNER,
   formatChainageLabel,
@@ -243,7 +242,7 @@ export function SurveyResultsWorkspace({
               <strong>
                 {validatedCount} / {runObservations.length}
               </strong>{" "}
-              observaciones validadas · {PILOT_WARNING_BANNER}
+              observaciones validadas
             </p>
           </div>
 

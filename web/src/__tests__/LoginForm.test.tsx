@@ -10,12 +10,9 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("LoginForm", () => {
-  it("renders email, password, submit button and pilot banner", () => {
+  it("renders email, password and submit button", () => {
     render(<LoginForm supabaseConfigured={true} />);
 
-    expect(
-      screen.getByText("Modelo en prueba – resultados no validados"),
-    ).toBeInTheDocument();
     expect(screen.getByLabelText("Correo electrónico")).toBeInTheDocument();
     expect(screen.getByLabelText("Contraseña")).toBeInTheDocument();
     expect(

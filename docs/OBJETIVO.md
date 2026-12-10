@@ -46,6 +46,6 @@ Estos límites se muestran de forma explícita en la interfaz y en todo informe 
 - **No mide IRI (Índice de Rugosidad Internacional):** no evalúa confort ni regularidad longitudinal mediante perfilómetros inerciales.
 - **La pintura es únicamente estimación visual:** el análisis de demarcación estima continuidad visible y contraste de color (método clásico adaptativo HSV/Lab) sobre fotogramas; no mide espesor seco/húmedo, adherencia ni dosificación de microesferas.
 - **No produce progresivas topográficas:** toda progresiva es estimada o calibrada sobre GPX y mojones visibles, con confianza máxima `B` o `C` (nunca `A`).
-- **No emite diagnósticos automáticos sin validación humana:** todo resultado automático lleva el aviso *«Modelo en prueba – resultados no validados»* hasta su revisión profesional.
+- **No emite diagnósticos automáticos sin validación humana:** todo resultado automático queda pendiente hasta que un validador lo confirma o corrige (el aviso fijo «Modelo en prueba» se quitó por decisión del usuario, 2026-12-10).
 - **No permite emitir informes finales con evidencia simulada o sin aprobación legal:** el sistema bloquea la emisión definitiva (`emit_report`) si el período incluye corridas simuladas (`mock`) o modelos marcados en revisión de licencia (`internal_review`).
 - **No procesa vuelos de drones ni fotogrametría propia en esta etapa:** el alcance operativo actual se basa en relevamiento vehicular por video y GPX paralelo.

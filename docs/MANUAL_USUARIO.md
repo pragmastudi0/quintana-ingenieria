@@ -38,7 +38,7 @@ Si el usuario pertenece a varias organizaciones, elige la **organización activa
 4. Al pasar a `Revisión pendiente`, descargar el **Video rotulado 1080p** si se requiere para revisión interna y avisar al ingeniero.
 
 ### 2.2 Ingeniero que valida
-1. Abrir el relevamiento en `/relevamientos/[id]` y verificar los banners de estado (`Modelo en prueba`, resultado simulado o revisión legal `internal_review`) y el **Resumen de calidad GPS**.
+1. Abrir el relevamiento en `/relevamientos/[id]` y verificar los banners de estado (resultado simulado o revisión legal `internal_review`) y el **Resumen de calidad GPS**.
 2. Ingresar a **«Ver resultados y mapa»** (`/relevamientos/[id]/resultados`).
 3. Revisar las detecciones junto al **Reproductor con superposición y minimapa** y el mapa MapLibre.
 4. Para cada observación pendiente, usar **Confirmar**, **Corregir** (cambiando clase —incluyendo `parche` o `demarcacion_desgaste`— o severidad) o **Rechazar** agregando una nota técnica. Al validar el 100%, la corrida pasa automáticamente a **`Finalizado`**.
@@ -64,7 +64,7 @@ Si el usuario pertenece a varias organizaciones, elige la **organización activa
 
 ### 3.1 Inicio de sesión (`/login`) y Panel principal (`/panel`)
 - **`/login`:** acceso con email y contraseña.
-- **`/panel`:** muestra el banner superior obligatorio (*«Modelo en prueba – resultados no validados»*), la organización y usuario activos, accesos directos a todos los módulos (o solo a informes y verificación si el usuario es `client_reader`), los últimos 5 relevamientos y los límites técnicos declarados.
+- **`/panel`:** muestra la organización y usuario activos, accesos directos a todos los módulos (o solo a informes y verificación si el usuario es `client_reader`), los últimos 5 relevamientos y los límites técnicos declarados.
 
 ### 3.2 Relevamientos (`/relevamientos`, `/relevamientos/nuevo`, `/relevamientos/[id]`)
 - **`/relevamientos`:** listado histórico de relevamientos de la organización con ruta, sentido, fecha y rango de progresivas.
@@ -91,7 +91,7 @@ Ubicado dentro de la ficha del relevamiento, entre el GPX y el disparo de proces
 4. Al presionar **«Guardar referencia de progresivas»** luego de haber procesado, crea una nueva versión inmutable (`v2`, `v3`…) y recalcula `frame_chainage_versions` en segundo plano sin alterar las observaciones ya registradas.
 
 ### 3.5 Resultados y mapa (`/relevamientos/[id]/resultados`)
-- Muestra avisos visibles según la corrida: *«Modelo en prueba – resultados no validados»*, *«Resultado simulado – no es una detección real»* (cuando usó `MockDetector`) o estado de licencia `internal_review`.
+- Muestra avisos visibles según la corrida: *«Resultado simulado – no es una detección real»* (cuando usó `MockDetector`) o estado de licencia `internal_review`.
 - **Mapa MapLibre GL JS** sobre mapa base OpenFreeMap con la traza `track_geom` y todas las observaciones coloreadas por clase.
 - **Filtros** por clase, estado de validación y confianza mínima, más lista ordenada por progresiva estimada.
 - Botones **«Exportar CSV»** y **«Exportar GeoJSON»** para llevar los datos a QGIS u otras herramientas GIS.

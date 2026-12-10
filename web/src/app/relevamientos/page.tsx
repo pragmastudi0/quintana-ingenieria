@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { PILOT_WARNING_BANNER, formatChainageLabel } from "@/lib/domain";
+import { formatChainageLabel } from "@/lib/domain";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
@@ -44,10 +44,6 @@ export default async function SurveysListPage() {
 
   return (
     <div className="min-h-screen bg-[#F8F7F4]">
-      <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-900">
-        {PILOT_WARNING_BANNER}
-      </div>
-
       <header className="border-b border-[#E3DFD6] bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
           <div>

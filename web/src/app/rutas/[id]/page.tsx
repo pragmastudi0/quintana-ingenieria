@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { RouteDetailClient } from "@/components/RouteDetailClient";
 import { type RouteMilestoneItem } from "@/components/RouteAxisMap";
 import { type GeoJsonLineString } from "@/lib/route-import";
-import { PILOT_WARNING_BANNER, formatChainageLabel } from "@/lib/domain";
+import { formatChainageLabel } from "@/lib/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -51,10 +51,6 @@ export default async function RutaDetailPage({
 
   return (
     <div className="min-h-screen bg-[#F8F7F4]">
-      <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-900">
-        {PILOT_WARNING_BANNER}
-      </div>
-
       <header className="border-b border-[#E3DFD6] bg-white">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-4">
           <div>
