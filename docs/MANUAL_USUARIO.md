@@ -42,9 +42,16 @@ Si el usuario pertenece a varias organizaciones, elige la **organización activa
 1. Abrir el relevamiento en `/relevamientos/[id]` y verificar los banners de estado (resultado simulado o revisión legal `internal_review`) y el **Resumen de calidad GPS**.
 2. Ingresar a **«Ver resultados y mapa»** (`/relevamientos/[id]/resultados`).
 3. Revisar las detecciones junto al **Reproductor con superposición y minimapa** y el mapa MapLibre.
-4. Para cada observación pendiente, usar **Confirmar**, **Corregir** (cambiando clase —incluyendo `parche` o `demarcacion_desgaste`— o severidad) o **Rechazar** agregando una nota técnica. Al validar el 100%, la corrida pasa automáticamente a **`Finalizado`**.
-5. Si hace falta corregir el kilometraje, volver al paso **3 · Mojones** de `/relevamientos/[id]` (o al editor completo en «Detalles técnicos») y guardar una nueva versión de calibración (`v2`, sin perder las observaciones ni validaciones).
-6. Analizar el cruce soporte ↔ pintura en **Línea de tiempo y antes/después** (`/rutas/[id]/linea-tiempo`) y pedirle al administrador el **borrador de informe** del tramo (solo el admin crea borradores en `/informes`).
+4. Usar el panel **«Revisión de deterioros»** (arriba de todo en resultados). Las detecciones pendientes están en tres bandejas según la confianza de la detección, cada una con su contador:
+   - **Alta** (casi siempre correctas): grilla de miniaturas con la caja dibujada, todas premarcadas como confirmadas. Un clic desmarca las incorrectas y el doble clic abre el detalle. **«Confirmar las N marcadas»** se habilita recién al recorrer la grilla hasta el final. Las desmarcadas no se descartan: quedan pendientes para revisarlas de a una.
+   - **Media** y **Baja**: revisión rápida de a una, con imagen grande (clic para acercar), clase, confianza, km y un video de 2 s alrededor del momento. Teclas: **C** confirma, **D** descarta, **1–4** cambian la clase (fisura longitudinal, transversal, piel de cocodrilo, bache) y las flechas navegan. En el celular: deslizar a la derecha confirma, a la izquierda descarta. Avanza sola a la siguiente.
+   - **Zonas**: detecciones seguidas de la misma clase a menos de 15 m (configurable). Se decide mirando 4 fotos (inicio, medio, fin y la de mayor confianza) y la decisión se registra en cada detección.
+   - **Por kilómetro**: tocando un km en el mapa o en la tira de colores, las bandejas se filtran a ese tramo.
+   - **«¿Cómo se calcularon las bandejas?»** muestra los umbrales: Alta desde la confianza en que al menos el 90 % se confirmó; Baja por debajo de donde se confirma menos de la mitad (mínimo 30 validaciones; si no hay, 0,50 y 0,35).
+   También se puede seguir validando de a una en la ficha (**Confirmar**, **Corregir** o **Rechazar**). Al validar el 100 %, la corrida pasa sola a **`Finalizado`**.
+5. Si no se quiere revisar todo, **«Cerrar revisión»** pasa lo que falta a **«No revisado»** (no es «descartado»), pide confirmación, registra quién y cuándo, y la corrida pasa a **`Finalizado`**. Lo «No revisado» no entra en el informe ni en el dataset. Pueden hacerlo admin y validador.
+6. Si hace falta corregir el kilometraje, volver al paso **3 · Mojones** de `/relevamientos/[id]` (o al editor completo en «Detalles técnicos») y guardar una nueva versión de calibración (`v2`, sin perder las observaciones ni validaciones).
+7. Analizar el cruce soporte ↔ pintura en **Línea de tiempo y antes/después** (`/rutas/[id]/linea-tiempo`) y pedirle al administrador el **borrador de informe** del tramo (solo el admin crea borradores en `/informes`).
 
 ### 2.3 Administrador
 1. Mantener el catálogo de rutas, ejes viales y mojones en `/rutas` y `/rutas/[id]`.
@@ -110,7 +117,8 @@ Al seleccionar un punto en el mapa, en la lista o en la barra del reproductor se
   - **Confirmar:** aprueba la clase propuesta por la IA y la severidad elegida. La severidad que viene precargada es la *sugerida por el modelo según su confianza – no es una medición*; el validador debe revisarla. El PDF del informe no incluye severidad.
   - **Corregir:** permite reasignar la clase entre las 6 categorías del catálogo (`fisura_longitudinal`, `fisura_transversal`, `piel_de_cocodrilo`, `bache`, `parche`, `demarcacion_desgaste`), cambiar severidad y documentar el motivo.
   - **Rechazar:** descarta un falso positivo dejando nota técnica obligatoria.
-- Conserva el historial completo de decisiones y pasa automáticamente la corrida a **`Finalizado`** al validar el 100% de las observaciones.
+- Conserva el historial completo de decisiones, con el **método** de cada una (Individual, Grilla, Zona o Cierre de revisión), y pasa automáticamente la corrida a **`Finalizado`** al validar el 100% de las observaciones.
+- En el informe, las zonas validadas en bloque aparecen como **tramos** (km de inicio y fin) y el anexo lista el método de cada validación.
 
 ### 3.8 Rutas, ejes y mojones (`/rutas` y `/rutas/[id]`)
 - **`/rutas`:** catálogo de rutas de la organización (código, nombre, jurisdicción) y alta de nuevas rutas.

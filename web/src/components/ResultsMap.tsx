@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { loadMapLibre } from "@/lib/maplibre";
 import type { ObservationMapRow, TrackLineGeoJson } from "@/lib/export";
+import { kmMarkerFeatures, type KmBucket } from "@/lib/review";
 
 export const CLASS_COLORS: Record<string, string> = {
   fisura_longitudinal: "#2563eb",
@@ -20,6 +21,10 @@ interface ResultsMapProps {
   observations: ObservationMapRow[];
   selectedId: string | null;
   onSelect: (observationId: string) => void;
+  /** Revisión por kilómetro: un punto por km coloreado según los pendientes. */
+  kmBuckets?: KmBucket[];
+  selectedKm?: number | null;
+  onSelectKm?: (km: number | null) => void;
 }
 
 const DEFAULT_MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
@@ -29,11 +34,18 @@ export function ResultsMap({
   observations,
   selectedId,
   onSelect,
+  kmBuckets = [],
+  selectedKm = null,
+  onSelectKm,
 }: ResultsMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onSelectKmRef = useRef(onSelectKm);
+  onSelectKmRef.current = onSelectKm;
+  const kmDataRef = useRef(kmMarkerFeatures(kmBuckets, selectedKm));
+  kmDataRef.current = kmMarkerFeatures(kmBuckets, selectedKm);
 
   const geoPoints = observations.filter(
     (o) => o.lat !== null && o.lon !== null,
@@ -151,6 +163,40 @@ export function ResultsMap({
           },
         );
 
+        map.addSource("km-markers", { type: "geojson", data: kmDataRef.current });
+        map.addLayer({
+          id: "km-markers-circles",
+          type: "circle",
+          source: "km-markers",
+          paint: {
+            "circle-radius": ["case", ["==", ["get", "isSelected"], 1], 16, 12],
+            "circle-color": ["get", "color"],
+            "circle-opacity": 0.85,
+            "circle-stroke-width": ["case", ["==", ["get", "isSelected"], 1], 4, 2],
+            "circle-stroke-color": "#0F3D4C",
+          },
+        });
+        map.addLayer({
+          id: "km-markers-labels",
+          type: "symbol",
+          source: "km-markers",
+          layout: {
+            "text-field": ["get", "label"],
+            "text-size": 11,
+            "text-offset": [0, 1.8],
+            "text-allow-overlap": true,
+          },
+          paint: { "text-color": "#162328", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+        });
+        map.on(
+          "click",
+          "km-markers-circles",
+          (e: { features?: Array<{ properties?: Record<string, unknown> }> }) => {
+            const km = Number(e.features?.[0]?.properties?.km);
+            if (Number.isFinite(km)) onSelectKmRef.current?.(km);
+          },
+        );
+
         map.on("mouseenter", "observations-circles", () => {
           map.getCanvas().style.cursor = "pointer";
         });
@@ -190,6 +236,15 @@ export function ResultsMap({
     // Reinicializamos solo si cambia disponibilidad espacial del relevamiento
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasAnySpatialData, trackGeoJson]);
+
+  // Pendientes por km (revisión por kilómetro)
+  const kmKey = JSON.stringify(kmDataRef.current);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    const source = map.getSource("km-markers") as { setData: (data: unknown) => void } | undefined;
+    source?.setData(JSON.parse(kmKey));
+  }, [kmKey]);
 
   // Actualizar puntos y selección sin reconstruir el mapa
   useEffect(() => {

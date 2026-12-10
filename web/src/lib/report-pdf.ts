@@ -55,6 +55,61 @@ export interface ReportBundleObservation {
   frame_storage_path: string;
   frame_sha256: string;
   is_uploaded_evidence: boolean;
+  /** individual, grilla o zona (trazabilidad de la validación). */
+  validation_method?: string | null;
+  zone_id?: string | null;
+  zone_km_start?: number | null;
+  zone_km_end?: number | null;
+}
+
+export interface ReportTramo {
+  zoneId: string;
+  surveyDate: string;
+  classLabel: string;
+  decision: string;
+  kmStart: number | null;
+  kmEnd: number | null;
+  count: number;
+  validatorName: string;
+  validatedAt: string;
+  isSimulated: boolean;
+}
+
+/** Las detecciones validadas en bloque como zona se informan como un tramo. */
+export function groupReportObservations(rows: ReportBundleObservation[]): {
+  tramos: ReportTramo[];
+  puntos: ReportBundleObservation[];
+} {
+  const byZone = new Map<string, ReportBundleObservation[]>();
+  const puntos: ReportBundleObservation[] = [];
+  for (const o of rows) {
+    if (o.zone_id) {
+      const list = byZone.get(o.zone_id) ?? [];
+      list.push(o);
+      byZone.set(o.zone_id, list);
+    } else {
+      puntos.push(o);
+    }
+  }
+  const tramos: ReportTramo[] = [];
+  for (const [zoneId, list] of byZone) {
+    const kms = list.map((o) => o.chainage_km).filter((k): k is number => k !== null).map(Number);
+    const first = list[0];
+    tramos.push({
+      zoneId,
+      surveyDate: first.survey_date,
+      classLabel: first.effective_class_label,
+      decision: first.validation_status,
+      kmStart: first.zone_km_start ?? (kms.length ? Math.min(...kms) : null),
+      kmEnd: first.zone_km_end ?? (kms.length ? Math.max(...kms) : null),
+      count: list.length,
+      validatorName: first.validator_name,
+      validatedAt: first.validated_at,
+      isSimulated: list.some((o) => o.is_simulated),
+    });
+  }
+  tramos.sort((a, b) => (a.kmStart ?? Infinity) - (b.kmStart ?? Infinity));
+  return { tramos, puntos };
 }
 
 export interface ReportEvidenceBundle {
@@ -315,13 +370,28 @@ export async function buildDefensibleReportPdf(
       "No existen observaciones validadas por un profesional en este rango.",
     );
   } else {
-    for (const obs of validatedOnly) {
+    const { tramos, puntos } = groupReportObservations(validatedOnly);
+    if (tramos.length > 0) {
+      drawLines(`Tramos validados en bloque (${tramos.length}):`, { bold: true });
+      for (const t of tramos) {
+        const range =
+          t.kmStart !== null && t.kmEnd !== null
+            ? `Tramo km ${Number(t.kmStart).toFixed(3)}-${Number(t.kmEnd).toFixed(3)} (estimada)`
+            : "Tramo sin progresiva";
+        drawLines(
+          `- [${t.decision.toUpperCase()}] ${t.surveyDate} | ${range} | Clase: ${t.classLabel} | ${t.count} detecciones | Validador: ${t.validatorName} (${t.validatedAt.slice(0, 10)}) | Metodo: zona${t.isSimulated ? " [SIMULADO]" : ""}`,
+          { indent: 6, size: 9 },
+        );
+      }
+      if (puntos.length > 0) drawLines("Observaciones puntuales:", { bold: true });
+    }
+    for (const obs of puntos) {
       const kmTxt =
         obs.chainage_km !== null
           ? `km ${Number(obs.chainage_km).toFixed(3)} (estimada, conf. ${obs.position_confidence})`
           : "sin progresiva";
       drawLines(
-        `- [${obs.validation_status.toUpperCase()}] ${obs.survey_date} | ${kmTxt} | Clase: ${obs.effective_class_label} | Validador: ${obs.validator_name} (${obs.validated_at.slice(0, 10)})${obs.is_simulated ? " [SIMULADO]" : ""}`,
+        `- [${obs.validation_status.toUpperCase()}] ${obs.survey_date} | ${kmTxt} | Clase: ${obs.effective_class_label} | Validador: ${obs.validator_name} (${obs.validated_at.slice(0, 10)}) | Metodo: ${obs.validation_method ?? "individual"}${obs.is_simulated ? " [SIMULADO]" : ""}`,
         { indent: 6, size: 9 },
       );
       if (obs.technical_note) {
@@ -359,6 +429,22 @@ export async function buildDefensibleReportPdf(
     drawLines(
       `- ${v.survey_date} | Cap.${v.chapter_index} ${v.original_filename} | SHA-256: ${v.sha256 || "pendiente"}`,
       { indent: 6, size: 8.5 },
+    );
+  }
+  drawLines("Registro de validaciones (metodo de cada una):", { bold: true });
+  const methodCounts = { individual: 0, grilla: 0, zona: 0 } as Record<string, number>;
+  for (const o of validatedOnly) {
+    const m = o.validation_method ?? "individual";
+    methodCounts[m] = (methodCounts[m] ?? 0) + 1;
+  }
+  drawLines(
+    `Totales: individual ${methodCounts.individual ?? 0} | grilla ${methodCounts.grilla ?? 0} | zona ${methodCounts.zona ?? 0}`,
+    { indent: 6, size: 8.5 },
+  );
+  for (const o of validatedOnly) {
+    drawLines(
+      `- ${o.id.slice(0, 8)} | ${o.chainage_km !== null ? `km ${Number(o.chainage_km).toFixed(3)}` : "sin progresiva"} | ${o.validation_status} | Metodo: ${o.validation_method ?? "individual"} | ${o.validator_name} ${o.validated_at.slice(0, 10)}`,
+      { indent: 6, size: 8 },
     );
   }
   drawLines("Fotogramas de evidencia citados:", { bold: true });

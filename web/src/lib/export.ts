@@ -48,6 +48,8 @@ export interface ObservationMapRow {
   survey_timestamp_ms: number;
   lat: number | null;
   lon: number | null;
+  validation_method?: string | null;
+  zone_id?: string | null;
 }
 
 export interface ObservationValidationRow {
@@ -59,6 +61,8 @@ export interface ObservationValidationRow {
   technical_note: string | null;
   validated_by: string;
   validated_at: string;
+  method?: string | null;
+  zone_id?: string | null;
 }
 
 export interface TrackLineGeoJson {
@@ -90,6 +94,15 @@ export const VALIDATION_STATUS_LABELS: Record<string, string> = {
   confirmado: "Confirmado",
   corregido: "Corregido",
   rechazado: "Rechazado",
+  no_revisado: "No revisado",
+};
+
+/** Cómo se registró cada validación (trazabilidad). */
+export const VALIDATION_METHOD_LABELS: Record<string, string> = {
+  individual: "Individual",
+  grilla: "Grilla",
+  zona: "Zona",
+  cierre: "Cierre de revisión",
 };
 
 /**

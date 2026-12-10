@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { CalibrationVersionRow } from "@/components/ChainageReferenceStep";
 import {
   ObservationEvidenceCard,
@@ -8,6 +8,8 @@ import {
 } from "@/components/ObservationEvidenceCard";
 import type { ExistingRunRow } from "@/components/ProcessingRunsPanel";
 import { ResultsMap } from "@/components/ResultsMap";
+import { ReviewPanel } from "@/components/review/ReviewPanel";
+import type { QuickDecision } from "@/components/review/QuickReview";
 import { VideoOverlayPlayer } from "@/components/VideoOverlayPlayer";
 import type { ChainageDirection } from "@/lib/chainage";
 import {
@@ -23,6 +25,12 @@ import {
   type ObservationValidationRow,
   type TrackLineGeoJson,
 } from "@/lib/export";
+import {
+  DEFAULT_TIERS,
+  kmBuckets as computeKmBuckets,
+  type ConfidenceTiers,
+  type ProposedZone,
+} from "@/lib/review";
 import { createClient } from "@/lib/supabase/client";
 
 interface SurveyResultsWorkspaceProps {
@@ -42,6 +50,10 @@ interface SurveyResultsWorkspaceProps {
   activeCalibration?: CalibrationVersionRow | null;
   /** Auditoría A-03: rol validator o admin en la organización del relevamiento. */
   canValidate?: boolean;
+  /** Umbrales de bandeja calculados con las validaciones de la organización. */
+  confidenceTiers?: ConfidenceTiers;
+  /** URL firmada del video original de cada capítulo (mini-video de la revisión rápida). */
+  videoUrlsById?: Record<string, string>;
 }
 
 function downloadBlob(filename: string, content: string, mimeType: string) {
@@ -70,7 +82,11 @@ export function SurveyResultsWorkspace({
   gpxText = null,
   activeCalibration = null,
   canValidate = true,
+  confidenceTiers = DEFAULT_TIERS,
+  videoUrlsById = {},
 }: SurveyResultsWorkspaceProps) {
+  const evidenceRef = useRef<HTMLDivElement | null>(null);
+  const [selectedKm, setSelectedKm] = useState<number | null>(null);
   const [runs, setRuns] = useState<ExistingRunRow[]>(initialRuns);
   const [observations, setObservations] =
     useState<ObservationMapRow[]>(initialObservations);
@@ -196,6 +212,71 @@ export function SurveyResultsWorkspace({
     }
     await refreshFromSupabase();
   }
+
+  async function rpcOrThrow(fn: string, args: Record<string, unknown>) {
+    const supabase = createClient();
+    const { error } = await supabase.rpc(fn, args);
+    if (error) throw new Error(error.message);
+  }
+
+  async function handleGridConfirm(ids: string[]) {
+    await rpcOrThrow("confirm_observations_grid", { p_observation_ids: ids, p_validated_severity: null });
+    await refreshFromSupabase();
+  }
+
+  async function handleQuickDecide(d: QuickDecision) {
+    await rpcOrThrow("validate_observation", {
+      p_observation_id: d.id,
+      p_decision: d.decision,
+      p_validated_class_code: d.classCode,
+      p_validated_severity: null,
+      p_technical_note: null,
+      p_method: "individual",
+    });
+    await refreshFromSupabase();
+  }
+
+  async function handleZoneDecide(
+    zone: ProposedZone,
+    decision: "confirmado" | "rechazado",
+    representativeIds: string[],
+    maxGapM: number,
+  ) {
+    await rpcOrThrow("validate_zone", {
+      p_run_id: selectedRunId,
+      p_class_code: zone.classCode,
+      p_observation_ids: zone.observationIds,
+      p_representative_ids: representativeIds,
+      p_decision: decision,
+      p_max_gap_m: maxGapM,
+    });
+    await refreshFromSupabase();
+  }
+
+  async function handleCloseReview() {
+    await rpcOrThrow("close_run_review", { p_run_id: selectedRunId });
+    await refreshFromSupabase();
+  }
+
+  const signFrames = useCallback(async (paths: string[]) => {
+    const supabase = createClient();
+    const { data } = await supabase.storage.from("survey-frames").createSignedUrls(paths, 900);
+    const out: Record<string, string> = {};
+    for (const item of data ?? []) {
+      if (item.path && item.signedUrl) out[item.path] = item.signedUrl;
+    }
+    return out;
+  }, []);
+
+  function openObservation(id: string) {
+    setClassFilter("all");
+    setStatusFilter("all");
+    setMinConfidence(0);
+    setSelectedObsId(id);
+    evidenceRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }
+
+  const kmBuckets = useMemo(() => computeKmBuckets(runObservations), [runObservations]);
 
   function handleExportCsv() {
     const csv = observationsToCsv(filteredObservations);
@@ -325,6 +406,7 @@ export function SurveyResultsWorkspace({
               <option value="confirmado">Confirmado</option>
               <option value="corregido">Corregido</option>
               <option value="rechazado">Rechazado</option>
+              <option value="no_revisado">No revisado</option>
             </select>
           </div>
 
@@ -348,6 +430,24 @@ export function SurveyResultsWorkspace({
           </div>
         </div>
       </section>
+
+      {canValidate && runObservations.length > 0 && (
+        <ReviewPanel
+          observations={runObservations}
+          tiers={confidenceTiers}
+          classes={indicatorClasses}
+          videoUrls={videoUrlsById}
+          canClose={selectedRun?.status === "revision_pendiente"}
+          onGridConfirm={handleGridConfirm}
+          onQuickDecide={handleQuickDecide}
+          onZoneDecide={handleZoneDecide}
+          onCloseReview={handleCloseReview}
+          onOpenObservation={openObservation}
+          signFrames={signFrames}
+          selectedKm={selectedKm}
+          onSelectedKmChange={setSelectedKm}
+        />
+      )}
 
       {/* Reproductor sincronizado con superposición y minimapa */}
       {videoUrl && (
@@ -373,6 +473,9 @@ export function SurveyResultsWorkspace({
         observations={filteredObservations}
         selectedId={activeObservation?.id ?? null}
         onSelect={setSelectedObsId}
+        kmBuckets={kmBuckets}
+        selectedKm={selectedKm}
+        onSelectKm={setSelectedKm}
       />
 
       {/* Lista ordenada por progresiva + Ficha de evidencia y validación */}
@@ -426,7 +529,7 @@ export function SurveyResultsWorkspace({
           )}
         </div>
 
-        <div className="lg:col-span-7">
+        <div ref={evidenceRef} className="scroll-mt-4 lg:col-span-7">
           <ObservationEvidenceCard
             observation={activeObservation}
             validations={activeValidations}

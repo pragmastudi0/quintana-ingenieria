@@ -8,6 +8,7 @@ import {
   formatChainageLabel,
 } from "@/lib/domain";
 import {
+  VALIDATION_METHOD_LABELS,
   VALIDATION_STATUS_LABELS,
   type ObservationMapRow,
   type ObservationValidationRow,
@@ -369,6 +370,9 @@ export function ObservationEvidenceCard({
                     {v.validated_severity ? ` (${v.validated_severity})` : ""}
                   </strong>
                   <span className="text-[11px] text-[#7A878C]">
+                    <span data-testid="validation-method" className="mr-2 rounded bg-[#EFECE4] px-1.5 py-0.5 text-[10px] font-medium text-[#162328]">
+                      {VALIDATION_METHOD_LABELS[v.method ?? "individual"] ?? v.method}
+                    </span>
                     {new Date(v.validated_at).toLocaleString("es-AR")}
                   </span>
                 </div>

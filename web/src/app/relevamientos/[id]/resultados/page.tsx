@@ -16,6 +16,7 @@ import type {
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { canValidate, getOrgRole } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
+import { normalizeTiers } from "@/lib/review";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,8 @@ export default async function SurveyResultsPage({
     { data: videos },
     { data: derivatives },
     { data: calibrations },
+    { data: tiersRaw },
+    { data: allVideos },
   ] = await Promise.all([
     supabase
       .from("processing_runs")
@@ -100,7 +103,29 @@ export default async function SurveyResultsPage({
       .eq("survey_id", survey.id)
       .eq("is_active", true)
       .limit(1),
+    supabase.rpc("get_confidence_tiers", { p_org_id: survey.org_id }),
+    supabase
+      .from("survey_videos")
+      .select("id, storage_path")
+      .eq("survey_id", survey.id)
+      .eq("upload_status", "uploaded"),
   ]);
+
+  // Mini-video de 2 s de la revisión rápida: el original de cada capítulo.
+  const videoUrlsById: Record<string, string> = {};
+  const videoRows = (allVideos ?? []) as Array<{ id: string; storage_path: string }>;
+  if (videoRows.length > 0) {
+    const { data: signedVideos } = await supabase.storage
+      .from("survey-videos")
+      .createSignedUrls(
+        videoRows.map((v) => v.storage_path),
+        3600,
+      );
+    for (const v of videoRows) {
+      const hit = (signedVideos ?? []).find((sv) => sv.path === v.storage_path);
+      if (hit?.signedUrl) videoUrlsById[v.id] = hit.signedUrl;
+    }
+  }
 
   let playerVideoUrl: string | null = null;
   let isDerivativeVideo = false;
@@ -227,6 +252,8 @@ export default async function SurveyResultsPage({
           isDerivativeVideo={isDerivativeVideo}
           gpxText={gpxText}
           activeCalibration={activeCalibration}
+          confidenceTiers={normalizeTiers(tiersRaw)}
+          videoUrlsById={videoUrlsById}
         />
       </main>
     </div>

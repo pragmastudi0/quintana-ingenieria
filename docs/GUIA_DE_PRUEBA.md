@@ -81,6 +81,15 @@ Cuando la cobertura no coincide, el worker registra el diagnóstico en la tarjet
 
 ---
 
+### 2.x Validación de muchos deterioros (`/relevamientos/<id>/resultados`)
+1. Entrá como validador o admin. Arriba aparece **«Revisión de deterioros»** con las bandejas Alta, Media, Baja y Zonas y sus contadores.
+2. **Alta:** recorré la grilla hasta el final, desmarcá las que estén mal y tocá **«Confirmar las N marcadas»**. Las desmarcadas aparecen en **«Revisar de a una las N desmarcadas»**.
+3. **Media/Baja:** usá C, D, 1–4 y las flechas; la barra muestra el avance de la bandeja.
+4. **Zonas:** elegí una zona, mirá las 4 fotos y confirmá o descartá toda la zona.
+5. Tocá un km en el mapa: las bandejas se filtran a ese km.
+6. **«Cerrar revisión»**: confirmá y verificá que la corrida pasa a `Finalizado` y que lo pendiente figura como «No revisado» (filtro de estado).
+7. En la ficha, el historial muestra el método de cada validación; en el PDF del informe, las zonas salen como tramos y el anexo lista los métodos.
+
 ## 5. Límites técnicos y estado vigente
 
 - **Métricas excluidas:** no mide retrorreflexión reglamentaria (EN 1436), profundidad de baches ni IRI; la demarcación es estimación visual (`ClassicPaintSegmenter`).
