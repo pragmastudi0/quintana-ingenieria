@@ -25,14 +25,21 @@ export const dynamic = "force-dynamic";
 
 export default async function SurveyDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ paso?: string }>;
 }) {
   if (!isSupabaseConfigured()) {
     redirect("/panel");
   }
 
   const { id } = await params;
+  const pasoParam = Number((await searchParams)?.paso);
+  const initialStep =
+    pasoParam === 1 || pasoParam === 2 || pasoParam === 3 || pasoParam === 4
+      ? pasoParam
+      : undefined;
   const supabase = await createClient();
   const {
     data: { user },
@@ -45,7 +52,7 @@ export default async function SurveyDetailPage({
   const { data: survey } = await supabase
     .from("surveys")
     .select(
-      "id, org_id, km_from, km_to, direction, survey_date, camera_model, gps_source, external_gps_path, gps_time_offset_seconds, quality_config, routes(code, name)",
+      "id, org_id, route_id, km_from, km_to, direction, survey_date, camera_model, gps_source, external_gps_path, gps_time_offset_seconds, quality_config, routes(code, name)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -57,7 +64,7 @@ export default async function SurveyDetailPage({
   const { data: videos } = await supabase
     .from("survey_videos")
     .select(
-      "id, chapter_index, recording_group_id, original_filename, file_size_bytes, sha256, duration_seconds, width, height, storage_path, upload_status",
+      "id, chapter_index, recording_group_id, original_filename, file_size_bytes, sha256, duration_seconds, width, height, storage_path, upload_status, recorded_at, codec",
     )
     .eq("survey_id", survey.id)
     .order("chapter_index", { ascending: true });
@@ -178,6 +185,21 @@ export default async function SurveyDetailPage({
 
   const route = Array.isArray(survey.routes) ? survey.routes[0] : survey.routes;
 
+  const [{ data: membership }, { data: orgRoutes }] = await Promise.all([
+    supabase
+      .from("organization_members")
+      .select("role")
+      .eq("org_id", survey.org_id)
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("routes")
+      .select("id, code, name")
+      .eq("org_id", survey.org_id)
+      .order("code", { ascending: true }),
+  ]);
+  const isAdmin = membership?.role === "admin";
+
   return (
     <div className="min-h-screen bg-[#F8F7F4]">
       <header className="border-b border-[#E3DFD6] bg-white">
@@ -204,31 +226,12 @@ export default async function SurveyDetailPage({
           <h1 className="text-xl font-semibold text-[#162328]">
             {route ? `${route.code} · ${route.name}` : "Relevamiento"}
           </h1>
-          <div className="mt-3 grid gap-3 text-xs text-[#526066] sm:grid-cols-2 md:grid-cols-4">
-            <div>
-              <p className="font-semibold text-[#162328]">Sentido</p>
-              <p className="capitalize">{survey.direction}</p>
-            </div>
-            <div>
-              <p className="font-semibold text-[#162328]">Progresivas</p>
-              <p>
-                {survey.km_from !== null || survey.km_to !== null
-                  ? `${formatChainageLabel(survey.km_from, true)} → ${formatChainageLabel(survey.km_to, true)}`
-                  : "Sin rango definido"}
-              </p>
-            </div>
-            <div>
-              <p className="font-semibold text-[#162328]">Fecha y GPS</p>
-              <p>
-                {survey.survey_date} · {survey.gps_source.toUpperCase()} (
-                {survey.gps_time_offset_seconds} s)
-              </p>
-            </div>
-            <div>
-              <p className="font-semibold text-[#162328]">Cámara</p>
-              <p>{survey.camera_model || "No especificada"}</p>
-            </div>
-          </div>
+          <p className="mt-1 text-sm text-[#526066]">
+            <span className="capitalize">{survey.direction}</span> · {survey.survey_date}
+            {survey.km_from !== null || survey.km_to !== null
+              ? ` · ${formatChainageLabel(survey.km_from, true)} → ${formatChainageLabel(survey.km_to, true)}`
+              : ""}
+          </p>
 
           {linkedWorksRows && linkedWorksRows.length > 0 && (
             <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
@@ -289,6 +292,15 @@ export default async function SurveyDetailPage({
           initialQualityConfig={
             (survey.quality_config ?? {}) as SurveyQualityConfig
           }
+          initialStep={initialStep}
+          isAdmin={isAdmin}
+          routes={orgRoutes ?? []}
+          surveyInfo={{
+            routeId: survey.route_id,
+            routeLabel: route ? `${route.code} · ${route.name}` : "Ruta",
+            direction: survey.direction === "descendente" ? "descendente" : "ascendente",
+            surveyDate: survey.survey_date,
+          }}
         />
       </main>
     </div>

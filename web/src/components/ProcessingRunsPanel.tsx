@@ -314,14 +314,14 @@ export function ProcessingRunsPanel({
                       {quality?.confidence_threshold !== null &&
                       quality?.confidence_threshold !== undefined
                         ? Number(quality.confidence_threshold).toFixed(2)
-                        : "—"}
+                        : "se registra al empezar a analizar"}
                     </strong>{" "}
                     · Licencia: <code>{run.license_status}</code> · Pipeline v
                     {run.pipeline_version} · SHA-256:{" "}
                     <span title={video?.sha256 ?? "Pendiente"}>
                       {video?.sha256
                         ? `${video.sha256.slice(0, 16)}…`
-                        : "Pendiente del worker"}
+                        : "Pendiente de cálculo"}
                     </span>
                   </p>
                 </div>

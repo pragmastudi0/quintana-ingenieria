@@ -146,3 +146,12 @@ Registro cronológico de las decisiones técnicas, operativas y de producto toma
 - **Decisión:** se quita el aviso fijo «Modelo en prueba – resultados no validados» de todas las pantallas (incluido el login) y la constante `PILOT_WARNING_BANNER`. Se mantienen el aviso de resultado simulado y el estado de licencia `internal_review` de cada corrida.
 - **Por qué:** decisión del usuario (ingeniero responsable). El aviso era fijo, no dependía de ningún estado, y la validación profesional ya la registra el flujo de validación.
 - **Tests adaptados:** `web/src/__tests__/domain.test.ts` y `LoginForm.test.tsx` dejaron de exigir el aviso (sacada esa aserción, el resto igual). Nuevo `no-pilot-banner.test.tsx`.
+
+### 2026-12-10 — Pantalla de relevamiento para el operador
+- **Decisión:** la ficha del relevamiento es un asistente de 4 pasos (Recorrido, Archivos, Mojones opcional, Procesar) con una barra única de avance, avisos accionables en lenguaje simple y «Detalles técnicos» plegable (cerrado por defecto, abierto para admin). Pedido del usuario: el que sale a relevar no es técnico.
+- **Lo que sí tocó lógica, porque el pedido lo requiere:**
+  - **Video rotulado a pedido:** `validate_video` ya no encola `render_labeled_video`. La función nueva `request_labeled_video(run_id)` (admin, validador u operador; corrida en revisión o finalizada) lo encola, y `claim_next_job` lo toma también sobre corridas finalizadas. Terminarlo no cambia el estado de la corrida.
+  - **Volver a procesar** usa siempre el modelo real cargado y cambia la versión de proceso (`1.1`, `1.2`…). Antes sugería otra versión de modelo, que el análisis rechaza por no coincidir (auditoría M-13), así que reprocesar fallaba.
+  - **GPX en el servidor:** leer el GPX durante el render inicial tiraba «DOMParser is not defined» (HTTP 500 en `/relevamientos/[id]`, ya pasaba antes con el editor de mojones). `parseGpxText` usa un lector propio cuando no hay `DOMParser`; un test verifica que ambos dan lo mismo.
+- **Umbral:** antes de analizar el primer tramo se muestra «se registra al empezar a analizar» en vez de «—»; después, el valor real usado (0.25).
+- **Tests adaptados:** `SurveyUploadWorkspace.test.tsx` («encola el modelo real…») ahora abre el paso 4 y toca «Procesar» en vez de «Iniciar procesamiento»; verifica lo mismo (modelo real).

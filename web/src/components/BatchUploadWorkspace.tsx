@@ -352,7 +352,7 @@ export function BatchUploadWorkspace({
           );
           if (vidErr) throw new Error(vidErr.message);
 
-          updateRow(row.videoKey, { statusLabel: "Subiendo video por TUS…" });
+          updateRow(row.videoKey, { statusLabel: "Subiendo video…" });
           await new Promise<void>((resolve, reject) => {
             const handle = createResumableVideoUpload({
               file: row.file,
@@ -470,7 +470,7 @@ export function BatchUploadWorkspace({
             });
           }
 
-          updateRow(row.videoKey, { statusLabel: "Encolando en worker…" });
+          updateRow(row.videoKey, { statusLabel: "Iniciando análisis…" });
           const { error: startErr } = await supabase.rpc(
             "start_survey_processing",
             {
@@ -485,7 +485,7 @@ export function BatchUploadWorkspace({
           updateRow(row.videoKey, {
             status: "done",
             progressPct: 100,
-            statusLabel: "Encolado en worker",
+            statusLabel: "Análisis iniciado",
             createdSurveyId: survey.id,
           });
         } catch (err) {
@@ -910,7 +910,7 @@ export function BatchUploadWorkspace({
                 className="rounded-lg bg-[#0F3D4C] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#0B2E39] disabled:opacity-50"
               >
                 {isProcessingBatch
-                  ? "Subiendo y encolando lote..."
+                  ? "Subiendo e iniciando el análisis…"
                   : "Subir y procesar lote"}
               </button>
             </div>

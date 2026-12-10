@@ -141,17 +141,48 @@ export function formatMmssSeconds(seconds: number | null | undefined): string {
   return `${String(mm).padStart(2, "0")}:${ssStr}`;
 }
 
+/** Lee trkpt (lat, lon, time) sin DOMParser: el servidor (render inicial) no lo tiene. */
+function readTrackPointsWithoutDom(
+  gpxXml: string,
+): Array<{ lat: string; lon: string; time: string }> {
+  const out: Array<{ lat: string; lon: string; time: string }> = [];
+  const trkptRe = /<(?:[\w-]+:)?trkpt\b([^>]*?)(\/>|>([\s\S]*?)<\/(?:[\w-]+:)?trkpt\s*>)/g;
+  const attr = (attrs: string, name: string) =>
+    new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)')`).exec(attrs);
+  for (const m of gpxXml.matchAll(trkptRe)) {
+    const attrs = m[1] ?? "";
+    const body = m[3] ?? "";
+    const lat = attr(attrs, "lat");
+    const lon = attr(attrs, "lon");
+    const time = /<(?:[\w-]+:)?time\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?time\s*>/.exec(body);
+    out.push({
+      lat: lat ? (lat[2] ?? lat[3] ?? "") : "",
+      lon: lon ? (lon[2] ?? lon[3] ?? "") : "",
+      time: time ? time[1].trim() : "",
+    });
+  }
+  return out;
+}
+
 export function parseGpxText(gpxXml: string): BrowserGpsPoint[] {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(gpxXml, "application/xml");
-  const trkpts = Array.from(doc.querySelectorAll("trkpt"));
+  const raw: Array<{ lat: string; lon: string; time: string }> =
+    typeof DOMParser === "undefined"
+      ? readTrackPointsWithoutDom(gpxXml)
+      : Array.from(
+          new DOMParser()
+            .parseFromString(gpxXml, "application/xml")
+            .querySelectorAll("trkpt"),
+        ).map((pt) => ({
+          lat: pt.getAttribute("lat") ?? "",
+          lon: pt.getAttribute("lon") ?? "",
+          time: pt.querySelector("time")?.textContent?.trim() ?? "",
+        }));
   const rawPts: Array<{ timestampMs: number; lat: number; lon: number }> = [];
 
-  for (const pt of trkpts) {
-    const lat = Number.parseFloat(pt.getAttribute("lat") ?? "");
-    const lon = Number.parseFloat(pt.getAttribute("lon") ?? "");
-    const timeText = pt.querySelector("time")?.textContent?.trim() ?? "";
-    const ts = Date.parse(timeText);
+  for (const pt of raw) {
+    const lat = Number.parseFloat(pt.lat);
+    const lon = Number.parseFloat(pt.lon);
+    const ts = Date.parse(pt.time);
     if (!Number.isNaN(lat) && !Number.isNaN(lon) && !Number.isNaN(ts)) {
       rawPts.push({ timestampMs: ts, lat, lon });
     }

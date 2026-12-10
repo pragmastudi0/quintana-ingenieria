@@ -28,21 +28,22 @@ Si el usuario pertenece a varias organizaciones, elige la **organización activa
 
 ### 2.1 Operador que sube videos
 1. Iniciar sesión en `/login` y verificar en `/panel` que la organización activa esté asignada.
-2. Si se releva un solo video: entrar a **«+ Nuevo relevamiento»** (`/relevamientos/nuevo`), elegir la ruta, indicar progresivas estimadas, sentido, fecha y fuente GPS (`GPX paralelo`).
+2. Si se releva un solo video: entrar a **«+ Nuevo relevamiento»** (`/relevamientos/nuevo`). Es un asistente de 4 pasos, con **«Atrás»** y **«Siguiente»**:
+   - **1 · Recorrido:** ruta, sentido y fecha.
+   - **2 · Archivos:** arrastrar el video (o los capítulos) y el `.gpx` juntos en la misma zona. Cada archivo muestra su nombre original, la duración y un tilde verde al terminar de subir. Si se corta la red, **Reanudar** sigue desde donde quedó.
+   - **3 · Mojones (opcional):** si se vio un cartel de km en el video, frenar el video frente al cartel, escribir el km y tocar **«Usar este instante»**; aparece una miniatura para confirmar. **«+ Agregar otro mojón»** suma un segundo cartel.
+   - **4 · Procesar:** resumen de 3 líneas y botón **«Procesar»**.
    Si se relevan varios videos juntos: entrar a **«Carga en lote»** (`/relevamientos/lote`).
-3. En `/relevamientos/[id]` completar:
-   - **Paso 2 · Videos:** subir el `.MOV` o `.MP4` mediante carga directa reanudable **TUS** (si se corta la red, **Reanudar** retoma desde el último fragmento).
-   - **Paso 2b · GPX y umbrales:** subir el `.gpx`, revisar si existe desfase horario y ajustar umbrales de nitidez/brillo si fuera necesario.
-   - **Paso 2c · Referencia de progresivas:** cargar **Mojón A** (y opcionalmente **Mojón B**) usando los `mm:ss` anotados en ruta.
-   - **Paso 3:** presionar **«Iniciar procesamiento»** y seguir el progreso por tramos de 2 minutos.
-4. Al pasar a `Revisión pendiente`, descargar el **Video rotulado 1080p** si se requiere para revisión interna y avisar al ingeniero.
+3. Mientras se analiza, una barra única muestra el porcentaje, el tiempo restante estimado y el estado (**Subido**, **Preparando**, **Analizando**, **Listo**). Se puede cerrar la página: el análisis sigue solo.
+4. Al terminar aparece **«Listo: N deterioros para revisar»** con el botón **«Ver resultados»** (o «no se detectaron deterioros» si fueron 0). Los avisos que piden una acción aparecen ahí mismo, en lenguaje simple, con el botón de la acción.
+5. El **video rotulado** (copia con la progresiva escrita en pantalla) ya no se genera siempre: se pide con **«Generar video rotulado»** y la ficha avisa cuando está listo para descargar.
 
 ### 2.2 Ingeniero que valida
 1. Abrir el relevamiento en `/relevamientos/[id]` y verificar los banners de estado (resultado simulado o revisión legal `internal_review`) y el **Resumen de calidad GPS**.
 2. Ingresar a **«Ver resultados y mapa»** (`/relevamientos/[id]/resultados`).
 3. Revisar las detecciones junto al **Reproductor con superposición y minimapa** y el mapa MapLibre.
 4. Para cada observación pendiente, usar **Confirmar**, **Corregir** (cambiando clase —incluyendo `parche` o `demarcacion_desgaste`— o severidad) o **Rechazar** agregando una nota técnica. Al validar el 100%, la corrida pasa automáticamente a **`Finalizado`**.
-5. Si hace falta corregir el kilometraje, volver al **Paso 2c** de `/relevamientos/[id]` y guardar una nueva versión de calibración (`v2`, sin perder las observaciones ni validaciones).
+5. Si hace falta corregir el kilometraje, volver al paso **3 · Mojones** de `/relevamientos/[id]` (o al editor completo en «Detalles técnicos») y guardar una nueva versión de calibración (`v2`, sin perder las observaciones ni validaciones).
 6. Analizar el cruce soporte ↔ pintura en **Línea de tiempo y antes/después** (`/rutas/[id]/linea-tiempo`) y pedirle al administrador el **borrador de informe** del tramo (solo el admin crea borradores en `/informes`).
 
 ### 2.3 Administrador
@@ -68,11 +69,11 @@ Si el usuario pertenece a varias organizaciones, elige la **organización activa
 
 ### 3.2 Relevamientos (`/relevamientos`, `/relevamientos/nuevo`, `/relevamientos/[id]`)
 - **`/relevamientos`:** listado histórico de relevamientos de la organización con ruta, sentido, fecha y rango de progresivas.
-- **`/relevamientos/nuevo`:** alta individual eligiendo ruta, progresivas estimadas desde/hasta, sentido (`ascendente` / `descendente`), fecha, modelo de cámara, fuente GPS (`gpx` principal, `gpmf` secundario o `none`) y desfase inicial en segundos (`gps_time_offset_seconds`).
-- **`/relevamientos/[id]`:** ficha operativa dividida en pasos:
-  - **Paso 2 · Carga directa reanudable (TUS):** subida directa al bucket `survey-videos` en fragmentos de 6 MiB con pausa/reanudación y soporte de múltiples capítulos por relevamiento. Al validar el archivo, el worker calcula su `SHA-256` inmutable.
-  - **Paso 2b · GPS externo (GPX) y umbrales:** subida del `.gpx`, ajuste manual del desfase en segundos (**Guardar desfase**) y configuración opcional de umbrales de desenfoque/exposición (`quality_config`).
-  - **Paso 3 · Procesamiento y corridas:** botón **«Iniciar procesamiento»** y panel en vivo con estado de cada tramo de 2 minutos (`En cola` → `Archivo validado` → `Procesando` → `Revisión pendiente` / `Finalizado`, o bien `Paso no implementado todavía` / `Error no recuperable`), acciones de **Cancelar**, **Reintentar** o **Reprocesar**, diagnóstico de solapamiento horario video ↔ GPX con desfase sugerido, métricas de cobertura GPS y tarjeta **«Video rotulado descargable»** (copia MP4 1080p H.264 con subtítulos de progresiva y el `SHA-256` tanto del derivado como del original intacto).
+- **`/relevamientos/nuevo`:** paso 1 del asistente (ruta, sentido y fecha). Lo demás (progresivas estimadas, cámara, fuente GPS, desfase) toma valores por defecto y se ajusta en «Detalles técnicos».
+- **`/relevamientos/[id]`:** asistente de 4 pasos (`?paso=1…4` abre un paso puntual) o, si ya se procesó, el estado del análisis con avisos accionables y el resultado.
+  - **Avisos:** solo los que piden una acción: video sin hora de grabación (revisar el mapa y ajustar el desfase), GPX que no coincide con la hora del video (botón para usar el desfase sugerido y volver a procesar), cortes de GPS (ver el mapa), análisis interrumpido (Reintentar), falta el GPX, y video que no es el original del teléfono (nombre terminado en `_km`, o sin hora de grabación y recodificado): se sugiere subir el original sin procesar.
+  - **Detalles técnicos** (plegable; cerrado por defecto, abierto para admin): `SHA-256`, modelo, versión, umbral, licencia, cobertura GPS, cortes, desfase, fotogramas por tramo, descartes, caché, bucket, historial de la corrida, umbrales de desenfoque/exposición, editor completo de mojones (factor `f`, confianza, ubicación por coordenada) y versiones de calibración.
+  - **Volver a procesar** usa siempre el modelo real cargado y crea una corrida nueva con otra versión de proceso, sin borrar la anterior.
 
 ### 3.3 Carga en lote (`/relevamientos/lote`)
 Permite procesar varios videos de una misma jornada en una sola operación:
@@ -80,7 +81,7 @@ Permite procesar varios videos de una misma jornada en una sola operación:
 2. El sistema los empareja automáticamente por solapamiento horario (leyendo `com.apple.quicktime.creationdate` o átomo `mvhd`) o, si no tienen fecha embebida, por orden alfabético.
 3. Editar manualmente cualquier par si hace falta, marcar **«Usar el mismo sentido para todos»**, cargar **Mojón A** y **Mojón B** (opcionales) por cada par y revisar el **Resumen antes de procesar** antes de crear y encolar todos los relevamientos.
 
-### 3.4 Mojones de referencia (`Paso 2c · Referencia de progresivas` en `/relevamientos/[id]`)
+### 3.4 Mojones de referencia (paso 3 del asistente y editor completo en «Detalles técnicos» de `/relevamientos/[id]`)
 Ubicado dentro de la ficha del relevamiento, entre el GPX y el disparo de procesamiento:
 1. Elegir **sentido** (`ascendente` o `descendente`).
 2. En **Mojón A**: ingresar el km del cartel, ubicar el instante en el video (`mm:ss`) y tocar **«Usar este instante»** (captura el fotograma de confirmación y registra su `SHA-256`) más los metros adelante del vehículo si aplica. Como alternativa secundaria se puede ubicar por lat/lon o clic en el mapa.

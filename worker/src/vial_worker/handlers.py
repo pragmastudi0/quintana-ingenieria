@@ -404,33 +404,22 @@ def handle_validate_video(
     )
 
     run_id = str(job["run_id"])
+    # El video rotulado ya no se genera siempre: se pide desde la ficha con
+    # request_labeled_video (pantalla del operador, 2026-12-10).
     next_jobs = [
         {
-            "job_type": "render_labeled_video",
-            "segment_index": 0,
-            "segment_start_seconds": 0.0,
-            "segment_end_seconds": float(effective_duration or 0.0),
-            "idempotency_key": f"{run_id}:render_labeled_video:0",
+            "job_type": "extract_frames",
+            "segment_index": seg.index,
+            "segment_start_seconds": seg.start_seconds,
+            "segment_end_seconds": seg.end_seconds,
+            "idempotency_key": f"{run_id}:extract_frames:{seg.index}",
             "payload": {
                 "sha256": sha256,
-                "duration_seconds": effective_duration,
-            },
-        },
-        *[
-            {
-                "job_type": "extract_frames",
-                "segment_index": seg.index,
                 "segment_start_seconds": seg.start_seconds,
                 "segment_end_seconds": seg.end_seconds,
-                "idempotency_key": f"{run_id}:extract_frames:{seg.index}",
-                "payload": {
-                    "sha256": sha256,
-                    "segment_start_seconds": seg.start_seconds,
-                    "segment_end_seconds": seg.end_seconds,
-                },
-            }
-            for seg in segments
-        ],
+            },
+        }
+        for seg in segments
     ]
 
     cache_label = "caché local" if cached.cache_hit else "descarga por streaming"

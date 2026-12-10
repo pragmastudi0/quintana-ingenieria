@@ -16,10 +16,7 @@ import {
 } from "@/lib/chainage";
 import { loadMapLibre } from "@/lib/maplibre";
 import { createClient } from "@/lib/supabase/client";
-import {
-  buildMilestoneSnapshotPath,
-  MILESTONE_SNAPSHOT_UPLOAD_OPTIONS,
-} from "@/lib/upload-rows";
+import { saveMilestoneCalibration } from "@/lib/milestone-save";
 
 export interface CalibrationMilestoneRow {
   id: string;
@@ -106,26 +103,6 @@ function toMilestoneDraft(
     snapshotSha256: state.snapshotSha256,
     snapshotStoragePath: state.snapshotStoragePath,
   };
-}
-
-function dataUrlToBlob(dataUrl: string): Blob | null {
-  const parts = dataUrl.split(",");
-  if (parts.length !== 2) return null;
-  const byteStr = atob(parts[1]);
-  const arr = new Uint8Array(byteStr.length);
-  for (let i = 0; i < byteStr.length; i += 1) {
-    arr[i] = byteStr.charCodeAt(i);
-  }
-  return new Blob([arr], { type: "image/jpeg" });
-}
-
-async function computeBlobSha256(blob: Blob): Promise<string | null> {
-  if (typeof crypto === "undefined" || !crypto.subtle) return null;
-  const buf = await blob.arrayBuffer();
-  const digest = await crypto.subtle.digest("SHA-256", buf);
-  return Array.from(new Uint8Array(digest), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
 }
 
 interface CoordPickerMapProps {
@@ -291,6 +268,8 @@ interface ChainageReferenceStepProps {
   existingCalibrations?: CalibrationVersionRow[];
   onSaved?: () => Promise<void> | void;
   onApplySuggestedOffset?: (offsetSeconds: number) => void;
+  /** Abrir el editor al montar (por defecto, solo si ya hay calibración). */
+  defaultOpen?: boolean;
 }
 
 export function ChainageReferenceStep({
@@ -306,11 +285,12 @@ export function ChainageReferenceStep({
   existingCalibrations = [],
   onSaved,
   onApplySuggestedOffset,
+  defaultOpen,
 }: ChainageReferenceStepProps) {
   const activeCal =
     existingCalibrations.find((c) => c.is_active) ?? existingCalibrations[0] ?? null;
 
-  const [isOpen, setIsOpen] = useState<boolean>(Boolean(activeCal));
+  const [isOpen, setIsOpen] = useState<boolean>(defaultOpen ?? Boolean(activeCal));
   const [direction, setDirection] = useState<ChainageDirection>(
     activeCal?.direction ?? surveyDirection,
   );
@@ -443,92 +423,25 @@ export function ChainageReferenceStep({
     setIsSaving(true);
     try {
       const supabase = createClient();
+      const toSave = (state: MilestoneFormState, draft: ReferenceMilestoneDraft) => ({
+        draft,
+        snapshotDataUrl: state.snapshotDataUrl,
+        snapshotStoragePath: state.snapshotStoragePath,
+        snapshotSha256: state.snapshotSha256,
+      });
+      const { version } = await saveMilestoneCalibration(supabase, {
+        orgId,
+        surveyId,
+        direction,
+        milestoneA: toSave(formA, draftA),
+        milestoneB: enableB && draftB ? toSave(formB, draftB) : null,
+        preview,
+        gpsOffsetSeconds: localOffsetSeconds,
+        syncAssumedStart: effectiveSyncAssumedStart,
+        videoId: primaryVideoId,
+      });
 
-      const uploadSnapshot = async (
-        slot: "A" | "B",
-        state: MilestoneFormState,
-      ): Promise<{ path: string | null; sha256: string | null }> => {
-        if (!state.snapshotDataUrl) {
-          return {
-            path: state.snapshotStoragePath,
-            sha256: state.snapshotSha256,
-          };
-        }
-        const blob = dataUrlToBlob(state.snapshotDataUrl);
-        if (!blob) return { path: null, sha256: null };
-        const sha = await computeBlobSha256(blob);
-        const path = buildMilestoneSnapshotPath(orgId, surveyId, slot);
-        const { error: upErr } = await supabase.storage
-          .from("survey-frames")
-          .upload(path, blob, MILESTONE_SNAPSHOT_UPLOAD_OPTIONS);
-        if (upErr) {
-          throw new Error(`No se pudo subir captura del mojón ${slot}: ${upErr.message}`);
-        }
-        return { path, sha256: sha };
-      };
-
-      const snapA = await uploadSnapshot("A", formA);
-      const snapB =
-        enableB && draftB ? await uploadSnapshot("B", formB) : { path: null, sha256: null };
-
-      const milestonesPayload: Array<Record<string, unknown>> = [
-        {
-          slot: "A",
-          km: draftA.km,
-          method: draftA.method,
-          video_time_seconds: draftA.method === "video_time" ? draftA.videoTimeSeconds : null,
-          ahead_offset_meters: draftA.aheadOffsetMeters,
-          lat: preview?.milestoneACoords?.lat ?? draftA.lat,
-          lon: preview?.milestoneACoords?.lon ?? draftA.lon,
-          track_distance_m: preview?.dAMeters ?? null,
-          snapshot_storage_path: snapA.path,
-          snapshot_sha256: snapA.sha256,
-        },
-      ];
-
-      if (enableB && draftB && draftB.km !== null) {
-        milestonesPayload.push({
-          slot: "B",
-          km: draftB.km,
-          method: draftB.method,
-          video_time_seconds:
-            draftB.method === "video_time" ? draftB.videoTimeSeconds : null,
-          ahead_offset_meters: draftB.aheadOffsetMeters,
-          lat: preview?.milestoneBCoords?.lat ?? draftB.lat,
-          lon: preview?.milestoneBCoords?.lon ?? draftB.lon,
-          track_distance_m: preview?.dBMeters ?? null,
-          snapshot_storage_path: snapB.path,
-          snapshot_sha256: snapB.sha256,
-        });
-      }
-
-      const { data: savedCal, error: rpcErr } = await supabase.rpc(
-        "save_survey_chainage_calibration",
-        {
-          p_survey_id: surveyId,
-          p_direction: direction,
-          p_milestones: milestonesPayload,
-          p_correction_factor: preview?.correctionFactor ?? 1.0,
-          p_gps_time_offset_seconds: localOffsetSeconds,
-          p_suggested_offset_seconds: preview?.suggestedOffsetSeconds ?? null,
-          p_sync_assumed_start: effectiveSyncAssumedStart,
-          p_factor_tolerance: 0.05,
-          p_route_diff_threshold_m: 50.0,
-          p_warnings: preview?.warnings ?? [],
-          p_video_id: primaryVideoId,
-          p_enqueue_recalculate: true,
-        },
-      );
-
-      if (rpcErr) {
-        setSaveError(`No se pudo guardar la calibración: ${rpcErr.message}`);
-        return;
-      }
-
-      const versionLabel =
-        savedCal && typeof savedCal === "object" && "version" in savedCal
-          ? `v${(savedCal as { version: number }).version}`
-          : "nueva versión";
+      const versionLabel = version !== null ? `v${version}` : "nueva versión";
       setSaveNotice(
         `Referencia de progresivas guardada (${versionLabel}). Las progresivas y fotogramas futuros usarán esta calibración.`,
       );

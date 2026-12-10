@@ -74,8 +74,8 @@ export default async function SurveysListPage() {
               Todavía no hay relevamientos cargados
             </h2>
             <p className="mt-1 text-sm text-[#526066]">
-              Creá el primer relevamiento para subir videos de prueba con carga
-              reanudable TUS.
+              Creá el primer relevamiento: elegís la ruta, subís el video y el GPX, y el
+              sistema detecta los deterioros.
             </p>
             <Link
               href="/relevamientos/nuevo"
