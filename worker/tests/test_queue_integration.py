@@ -902,3 +902,162 @@ def test_detect_defects_persists_onnx_threshold_and_falls_back_to_mock(
         assert "simulado" in str(row_fb["quality_summary"]["detector_notice"]).lower()
     finally:
         _cleanup_fixture(DATABASE_URL, fx)
+
+
+def test_detect_defects_with_invalid_metadata_fails_run_non_recoverable(
+    tmp_path: Path,
+) -> None:
+    """Con .onnx existente y .json con clases cruzadas, la corrida falla en error_no_recuperable."""
+    assert DATABASE_URL is not None
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg no disponible")
+
+    onnx_path = tmp_path / "rfdetr_bad_meta.onnx"
+    meta_path = tmp_path / "rfdetr_bad_meta.json"
+    dets_tensor = helper.make_tensor(
+        "const_dets", TensorProto.FLOAT, [1, 1, 4], [0.30, 0.70, 0.30, 0.25]
+    )
+    labels_tensor = helper.make_tensor(
+        "const_labels", TensorProto.FLOAT, [1, 1, 4], [2.2, -5.0, -5.0, -5.0]
+    )
+    graph = helper.make_graph(
+        [
+            helper.make_node("Constant", inputs=[], outputs=["dets"], value=dets_tensor),
+            helper.make_node("Constant", inputs=[], outputs=["labels"], value=labels_tensor),
+        ],
+        "TinyBadMeta",
+        [helper.make_tensor_value_info("images", TensorProto.FLOAT, [1, 3, 64, 64])],
+        [
+            helper.make_tensor_value_info("dets", TensorProto.FLOAT, [1, 1, 4]),
+            helper.make_tensor_value_info("labels", TensorProto.FLOAT, [1, 1, 4]),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    model.ir_version = 9
+    onnx.save(model, str(onnx_path))
+    meta_path.write_text(
+        json.dumps(
+            {
+                "model_name": "rfdetr-small-rdd2022",
+                "model_version": "0.1.0-rdd2022",
+                "license": "CC BY-SA 4.0 – RDD2022 – internal_review",
+                "license_status": "internal_review",
+                "classes": ["D10", "D00", "D20", "D40"],  # orden cruzado a propósito
+                "confidence_threshold": 0.25,
+                "class_index_offset": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    fx = _create_fixture(DATABASE_URL, duration_seconds=6.0)
+    try:
+        raw_video = tmp_path / "src_bad_meta.mp4"
+        proc = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=160x120:rate=10:duration=6",
+                "-c:v",
+                "libx264",
+                str(raw_video),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        real_sha = hashlib.sha256(raw_video.read_bytes()).hexdigest()
+        raw_video.replace(tmp_path / f"{real_sha}.video")
+
+        q = QueueClient(DATABASE_URL)
+        q.record_video_sha256(fx.video_id, real_sha)
+        q.update_video_probe_metadata(
+            fx.video_id,
+            duration_seconds=6.0,
+            width=160,
+            height=120,
+            fps=10.0,
+            codec="h264",
+            has_embedded_gps=False,
+            recorded_at=datetime(2026, 12, 9, 12, 0, 0, tzinfo=UTC),
+            rotation_degrees=0,
+            is_vfr=False,
+            time_offset_seconds=0.0,
+        )
+
+        run_id = _enqueue_as_user(
+            DATABASE_URL,
+            fx,
+            model_name="rfdetr-small-rdd2022",
+            model_version="0.1.0-rdd2022",
+        )
+        root = q.claim_next_job("w-bad-meta", lease_seconds=60)
+        assert root is not None
+        q.complete_job(
+            root["id"],
+            "w-bad-meta",
+            next_jobs=[
+                {
+                    "job_type": "extract_frames",
+                    "segment_index": 0,
+                    "segment_start_seconds": 0.0,
+                    "segment_end_seconds": 6.0,
+                    "idempotency_key": f"{run_id}:extract_frames:0",
+                }
+            ],
+            run_status="archivo_validado",
+        )
+
+        settings = WorkerSettings(
+            _env_file=None,
+            supabase_url="http://127.0.0.1:54521",
+            supabase_service_role_key="dummy-key",
+            database_url=DATABASE_URL,
+            worker_id="w-bad-meta",
+            worker_cache_dir=str(tmp_path),
+            min_blur_variance=0.0,
+            min_brightness_mean=0.0,
+            max_brightness_mean=255.0,
+            max_overexposed_ratio=1.0,
+            visual_stopped_mad_threshold=0.0,
+            model_path=str(onnx_path),
+            model_metadata_path=str(meta_path),
+            model_confidence_threshold=0.25,
+        )
+        runner = WorkerRunner(settings, queue=q)
+        assert runner.process_one(job_types=["extract_frames"]) is True
+        assert runner.process_one(job_types=["detect_defects"]) is True
+
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+            run_row = conn.execute(
+                "select status, is_simulated from public.processing_runs where id = %s",
+                (run_id,),
+            ).fetchone()
+            det_job = conn.execute(
+                """
+                select status, error_message
+                from public.processing_jobs
+                where run_id = %s and job_type = 'detect_defects'
+                """,
+                (run_id,),
+            ).fetchone()
+            obs_cnt = conn.execute(
+                "select count(*)::int as cnt from public.observations where run_id = %s",
+                (run_id,),
+            ).fetchone()["cnt"]
+
+        assert run_row is not None
+        assert run_row["status"] == "error_no_recuperable"
+        assert det_job is not None
+        assert det_job["status"] == "failed"
+        assert "['D00', 'D10', 'D20', 'D40']" in str(det_job["error_message"])
+        assert obs_cnt == 0
+    finally:
+        _cleanup_fixture(DATABASE_URL, fx)

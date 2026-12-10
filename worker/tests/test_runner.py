@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from vial_worker.config import WorkerSettings
+from vial_worker.detector import InvalidModelMetadataError
 from vial_worker.runner import WorkerRunner, compute_db_retry_backoff_seconds
 from vial_worker.storage import NonRecoverableStorageError
 
@@ -85,6 +86,38 @@ def test_non_recoverable_storage_error_fails_immediately_without_retries(
         job_id,
         "w-test",
         "Archivo no encontrado: HTTP 404",
+        base_backoff_seconds=0,
+        non_recoverable=True,
+    )
+
+
+def test_invalid_model_metadata_error_fails_immediately_without_retries(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queue = MagicMock()
+    job_id = str(uuid.uuid4())
+    run_id = str(uuid.uuid4())
+    video_id = str(uuid.uuid4())
+    queue.claim_next_job.return_value = {
+        "id": job_id,
+        "run_id": run_id,
+        "video_id": video_id,
+        "org_id": str(uuid.uuid4()),
+        "job_type": "detect_defects",
+        "segment_index": 0,
+    }
+
+    def boom(*_args, **_kwargs):
+        raise InvalidModelMetadataError("Orden de clases inválido en JSON")
+
+    monkeypatch.setattr("vial_worker.runner.dispatch_job", boom)
+    runner = WorkerRunner(_make_settings(tmp_path), queue=queue)
+
+    assert runner.process_one() is True
+    queue.fail_job.assert_called_once_with(
+        job_id,
+        "w-test",
+        "Orden de clases inválido en JSON",
         base_backoff_seconds=0,
         non_recoverable=True,
     )

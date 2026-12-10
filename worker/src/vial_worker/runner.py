@@ -6,6 +6,7 @@ import threading
 from typing import Any
 
 from vial_worker.config import WorkerSettings
+from vial_worker.detector import InvalidModelMetadataError
 from vial_worker.handlers import dispatch_job
 from vial_worker.queue import QueueClient
 from vial_worker.storage import (
@@ -83,8 +84,8 @@ class WorkerRunner:
         except JobCancelledError as exc:
             logger.info("Trabajo %s detenido: %s", job["id"], exc)
             self._cleanup_for_job(job, remove_local_frames=True)
-        except NonRecoverableStorageError as exc:
-            logger.error("Error no recuperable en Storage para %s: %s", job["id"], exc)
+        except (NonRecoverableStorageError, InvalidModelMetadataError) as exc:
+            logger.error("Error no recuperable ejecutando %s: %s", job["id"], exc)
             try:
                 self.queue.fail_job(
                     job["id"],

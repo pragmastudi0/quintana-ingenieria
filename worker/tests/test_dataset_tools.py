@@ -228,6 +228,7 @@ def test_pavement_and_paint_metrics_on_known_cases_and_db_persistence(tmp_path: 
                 "model_version": "0.1.0",
                 "license": "Apache-2.0",
                 "classes": ["D00", "D10", "D20", "D40"],
+                "class_index_offset": 0,
                 "confidence_threshold": 0.5,
                 "input_size": [64, 64],
             }
