@@ -284,6 +284,7 @@ export default async function SurveyDetailPage({
           initialExternalGpsPath={survey.external_gps_path}
           initialGpxText={initialGpxText}
           initialPrimaryVideoUrl={initialPrimaryVideoUrl}
+          initialPrimaryVideoId={firstUploaded?.id ?? null}
           initialGpsTimeOffsetSeconds={Number(survey.gps_time_offset_seconds ?? 0)}
           initialQualityConfig={
             (survey.quality_config ?? {}) as SurveyQualityConfig

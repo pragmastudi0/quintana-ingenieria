@@ -7,7 +7,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from vial_worker.gps import GpsPoint, bearing_degrees, haversine_meters
+from vial_worker.gps import (
+    GPS_EDGE_MARGIN_SECONDS,
+    GpsPoint,
+    bearing_degrees,
+    cumulative_track_distances,
+)
+
+# Tolerancia para considerar que un punto está «en» un mojón y no extrapolado (auditoría B-07).
+# Cubre el redondeo de la distancia guardada (3 decimales en Python, 2 en la web).
+MILESTONE_EDGE_TOLERANCE_M = 0.01
 
 
 class CalibrationError(ValueError):
@@ -65,14 +74,18 @@ class ChainageCalibrationResult:
     km_b: float | None
 
     def evaluate_at_distance(self, d_m: float) -> tuple[float, Literal["B", "C"], bool]:
-        s = 1.0 if self.direction == "ascendente" else -1.0
-        km_val = self.km_a + s * self.correction_factor * ((d_m - self.d_a_m) / 1000.0)
         if self.mode == "single_milestone":
+            s = 1.0 if self.direction == "ascendente" else -1.0
+            km_val = self.km_a + s * self.correction_factor * ((d_m - self.d_a_m) / 1000.0)
             return round(km_val, 3), "C", False
 
-        assert self.d_b_m is not None
-        lo = min(self.d_a_m, self.d_b_m) - 1e-6
-        hi = max(self.d_a_m, self.d_b_m) + 1e-6
+        assert self.d_b_m is not None and self.km_b is not None
+        # Auditoría M-07: con 2 mojones manda la pendiente con signo de los datos, no el sentido
+        # declarado (la web y la base bloquean guardar una calibración contradictoria).
+        sign = 1.0 if (self.km_b - self.km_a) * (self.d_b_m - self.d_a_m) > 0 else -1.0
+        km_val = self.km_a + sign * self.correction_factor * ((d_m - self.d_a_m) / 1000.0)
+        lo = min(self.d_a_m, self.d_b_m) - MILESTONE_EDGE_TOLERANCE_M
+        hi = max(self.d_a_m, self.d_b_m) + MILESTONE_EDGE_TOLERANCE_M
         is_extrapolated = not (lo <= d_m <= hi)
         if self.sync_assumed_start or is_extrapolated:
             conf: Literal["B", "C"] = "C"
@@ -126,17 +139,13 @@ class GpxTrackIndex:
             raise ValueError("El GPX requiere al menos 2 puntos para calcular distancia")
         ordered = sorted(points, key=lambda p: p.timestamp_utc)
         self.points: list[GpsPoint] = ordered
-        self.timestamps_s: list[float] = []
-        self.cum_dist_m: list[float] = [0.0]
-
         origin = ordered[0].timestamp_utc
         self.origin_utc = origin
-        for idx, pt in enumerate(ordered):
-            self.timestamps_s.append((pt.timestamp_utc - origin).total_seconds())
-            if idx > 0:
-                prev = ordered[idx - 1]
-                seg_m = haversine_meters(prev.lat, prev.lon, pt.lat, pt.lon)
-                self.cum_dist_m.append(self.cum_dist_m[-1] + seg_m)
+        self.timestamps_s: list[float] = [
+            (pt.timestamp_utc - origin).total_seconds() for pt in ordered
+        ]
+        # Distancia sin el ruido del receptor con el vehículo detenido (auditoría M-08).
+        self.cum_dist_m: list[float] = cumulative_track_distances(ordered)
 
     @property
     def start_utc(self) -> datetime:
@@ -158,7 +167,10 @@ class GpxTrackIndex:
     ) -> tuple[float, float, float, float | None] | None:
         """Devuelve (dist_m, lat, lon, heading_deg) interpolado por tiempo o None si no hay GPS."""
         t_rel = (timestamp_utc - self.origin_utc).total_seconds()
-        if t_rel < -max_gap_seconds or t_rel > self.timestamps_s[-1] + max_gap_seconds:
+        if (
+            t_rel < -GPS_EDGE_MARGIN_SECONDS
+            or t_rel > self.timestamps_s[-1] + GPS_EDGE_MARGIN_SECONDS
+        ):
             return None
 
         if t_rel <= 0.0:
@@ -176,6 +188,8 @@ class GpxTrackIndex:
         t0 = self.timestamps_s[prev_idx]
         t1 = self.timestamps_s[next_idx]
         dt = t1 - t0
+        # Mismo criterio que gps.interpolate_position y la web (B-07): dentro de un hueco mayor
+        # al máximo solo hay posición cerca (≤ max_gap_seconds) de un punto real.
         if dt > max_gap_seconds:
             gap_nearest = min(abs(t_rel - t0), abs(t1 - t_rel))
             if gap_nearest > max_gap_seconds:

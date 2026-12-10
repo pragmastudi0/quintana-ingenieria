@@ -94,6 +94,8 @@ interface SurveyUploadWorkspaceProps {
   initialExternalGpsPath?: string | null;
   initialGpxText?: string | null;
   initialPrimaryVideoUrl?: string | null;
+  /** Video que corresponde a initialPrimaryVideoUrl (auditoría A-04). */
+  initialPrimaryVideoId?: string | null;
   initialGpsTimeOffsetSeconds?: number;
   initialQualityConfig?: SurveyQualityConfig;
 }
@@ -127,6 +129,7 @@ export function SurveyUploadWorkspace({
   initialExternalGpsPath = null,
   initialGpxText = null,
   initialPrimaryVideoUrl = null,
+  initialPrimaryVideoId = null,
   initialGpsTimeOffsetSeconds = 0,
   initialQualityConfig = {},
 }: SurveyUploadWorkspaceProps) {
@@ -169,6 +172,9 @@ export function SurveyUploadWorkspace({
     null,
   );
   const [videoRecordedAtMs, setVideoRecordedAtMs] = useState<number | null>(null);
+  // Auditoría A-04: id del video que se muestra para marcar mojones (local o ya subido).
+  const previewFileRef = useRef<File | null>(null);
+  const [localPreviewVideoId, setLocalPreviewVideoId] = useState<string | null>(null);
   const [gpsSource, setGpsSource] = useState<string>(initialGpsSource);
   const [externalGpsPath, setExternalGpsPath] = useState<string | null>(
     initialExternalGpsPath,
@@ -440,11 +446,15 @@ export function SurveyUploadWorkspace({
         const meta = await readBrowserVideoMetadata(entry.file);
         const recordedAt = await readMp4CreationTimeMs(entry.file);
         if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+          if (previewFileRef.current === null) previewFileRef.current = entry.file;
           setLocalVideoObjectUrl((prev) => prev ?? URL.createObjectURL(entry.file));
         }
         setVideoRecordedAtMs((prev) => prev ?? recordedAt);
 
         if (resumableExisting) {
+          if (previewFileRef.current === entry.file) {
+            setLocalPreviewVideoId(resumableExisting.id);
+          }
           localFilesRef.current.set(resumableExisting.id, entry.file);
           updateVideoState(resumableExisting.id, {
             durationSeconds:
@@ -457,6 +467,7 @@ export function SurveyUploadWorkspace({
         }
 
         const videoId = generateUuid();
+        if (previewFileRef.current === entry.file) setLocalPreviewVideoId(videoId);
         const storagePath = buildVideoStoragePath(
           orgId,
           surveyId,
@@ -765,6 +776,9 @@ export function SurveyUploadWorkspace({
       setBusyRunId(null);
     }
   }
+
+  // Auditoría A-04: los mojones se anclan al video que se ve, no al primero de la lista.
+  const referenceVideoId = localVideoObjectUrl ? localPreviewVideoId : initialPrimaryVideoId;
 
   return (
     <div className="space-y-6">
@@ -1100,9 +1114,11 @@ export function SurveyUploadWorkspace({
         gpsOffsetSeconds={Number.parseFloat(gpsOffsetInput) || 0}
         gpxText={gpxText}
         videoUrl={localVideoObjectUrl ?? initialPrimaryVideoUrl}
-        videoFilename={videos[0]?.filename ?? null}
+        videoFilename={
+          videos.find((v) => v.id === referenceVideoId)?.filename ?? null
+        }
         videoRecordedAtMs={videoRecordedAtMs}
-        primaryVideoId={videos[0]?.id ?? null}
+        primaryVideoId={referenceVideoId}
         existingCalibrations={calibrations}
         onSaved={async () => {
           await refreshProcessingState();

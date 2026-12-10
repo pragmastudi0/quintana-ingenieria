@@ -63,3 +63,20 @@ Registro cronológico de las decisiones técnicas, operativas y de producto toma
 ### 2026-12-09 — Calibración por 1 o 2 mojones de referencia y copia derivada rotulada 1080p
 - **Decisión:** Permitir calibrar progresivas desde el relevamiento (`Paso 2c`) marcando **Mojón A** (y opcionalmente **Mojón B**) directamente sobre fotogramas del video con factor `f` y versionado inmutable (`v1`, `v2`…), y generar automáticamente en una sola pasada FFmpeg una copia derivada **MP4 H.264 1080p** con rótulo de progresiva y `SHA-256` del original intacto.
 - **Motivo:** Permite obtener progresivas útiles (Confianza `B` entre mojones con hora real, o `C`) incluso cuando no se dispone aún del eje oficial de la ruta en PostGIS, y facilita la revisión operativa sin descargar archivos 4K originales ni tocar su inmutabilidad.
+
+### 2026-12-10 — Referencia lineal en UTM 20S (EPSG:32720) y sin progresiva inventada sin mojones
+- **Decisión:** `project_point_on_route` y los triggers de `route_milestones.axis_fraction` calculan la fracción sobre el eje en **UTM zona 20 Sur (EPSG:32720)**. El largo del eje se sigue midiendo geodésico (`geography`). Fuera del rango de mojones, o con un solo mojón, la progresiva se **extrapola desde el mojón más cercano** con su km y la distancia métrica sobre el eje (confianza C). El signo sale del orden de los mojones; con uno solo se asume que el km crece en el sentido de digitalización del eje. **Sin mojones de ruta la confianza es `none`** y la progresiva queda nula.
+- **Por qué:** `ST_LineLocatePoint` sobre geometría 4326 calcula la fracción en grados. En un eje quebrado eso da errores de decenas de metros: en una L de 1 km + 1 km en lat −34, la esquina caía 91 m antes. Además, medir desde el inicio del eje inventaba un km 0 que la tabla `routes` no tiene (auditoría A-05). UTM 20S cubre la provincia de Córdoba (−66° a −60°, con el meridiano central en −63°). El factor de escala ahí va de 0,9996 a 1,0007 (menos de 0,7 m por km), y se cancela en la interpolación entre mojones. POSGAR 2007 faja 4 (EPSG:5346) también serviría; se eligió UTM 20S por estar disponible en cualquier PostGIS sin configuración extra.
+- **Alternativas descartadas:** fracción geodésica exacta por tramos (más costosa en SQL y sin ganancia práctica a esta escala) y seguir midiendo desde el inicio del eje (inventa progresivas).
+
+### 2026-12-10 — Márgenes únicos del GPS entre worker y web y filtro de ruido detenido
+- **Decisión:**
+  - `GPS_EDGE_MARGIN_SECONDS = 1` antes del primer punto y después del último, igual en `gps.py`, `GpxTrackIndex` y `chainage.ts`.
+  - `MILESTONE_EDGE_TOLERANCE_M = 0,01 m` para que un fotograma justo en el mojón no cuente como extrapolado.
+  - La distancia acumulada solo suma desplazamientos de al menos `GPS_JITTER_THRESHOLD_M = 10 m` respecto del último punto aceptado. Los puntos intermedios reciben la distancia de su proyección sobre ese tramo.
+  - La velocidad derivada sale de esa distancia filtrada.
+  - Los casos compartidos están en `testdata/chainage_parity.json`, y pytest y Vitest los prueban, además de comparar las constantes.
+- **Por qué:**
+  - Cinco minutos detenido con ruido de 2 m sumaban unos 1046 m falsos y, de paso, desactivaban el filtro de detenido (auditoría M-08).
+  - Los márgenes de 10 s contra 1 s y el redondeo de la distancia del mojón hacían discrepar a Python y TS (auditoría B-07).
+- **Diferencia que se mantiene:** dentro de un hueco del GPS mayor a `max_gap`, el muestreo para ubicar mojones (`GpxTrackIndex` y web) admite instantes a `max_gap` o menos de un punto real. El muestreo de fotogramas (`interpolate_position`) no interpola a través del hueco. Cada criterio está fijado por tests existentes y la auditoría no lo objetaba.

@@ -87,15 +87,16 @@ select is(
   'rumbo opuesto al eje se detecta como descendente'
 );
 
--- 4. Ruta sin mojones devuelve confianza C desde inicio del eje
+-- 4. Ruta sin mojones: sin referencia de km la confianza es none y no hay progresiva
+--    (auditoría A-05; cambio de intención autorizado por el usuario el 2026-12-10).
 select is(
   (select position_confidence from public.project_point_on_route('f3333333-3333-3333-3333-333333333332', -64.1800, -31.4100, 0.0)),
-  'C',
-  'ruta sin mojones asigna confianza C'
+  'none',
+  'ruta sin mojones asigna confianza none'
 );
 select ok(
-  (select chainage_km > 0.5 and chainage_km < 1.5 from public.project_point_on_route('f3333333-3333-3333-3333-333333333332', -64.1800, -31.4100, 0.0)),
-  'ruta sin mojones calcula distancia desde el inicio del eje'
+  (select chainage_km is null from public.project_point_on_route('f3333333-3333-3333-3333-333333333332', -64.1800, -31.4100, 0.0)),
+  'ruta sin mojones no inventa una progresiva desde el inicio del eje'
 );
 
 -- 5. Punto fuera de ruta (> 30 m al este: +0.002 deg lon son ~190 m) -> is_off_route = true y chainage_km = null

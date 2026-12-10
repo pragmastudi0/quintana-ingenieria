@@ -25,6 +25,7 @@ from vial_worker.config import WorkerSettings
 from vial_worker.detector import load_detector
 from vial_worker.gps import (
     GpsPoint,
+    GpsSyncAssessment,
     InterpolatedPosition,
     assess_gps_sync,
     build_linestring_wkt,
@@ -104,6 +105,74 @@ def _resolve_video_start_utc(
     return None
 
 
+def _calibration_reference_start(
+    cal_row: dict[str, Any],
+    chapters: list[VideoRecord],
+    gps_points: list[GpsPoint],
+) -> tuple[datetime | None, bool]:
+    """Inicio (base de reloj, sin desfase) del video donde se marcaron los mojones.
+
+    Auditoría A-04: el instante mm:ss del mojón es relativo al video de la calibración
+    (`video_id`), no al capítulo que se está procesando. Calibraciones viejas sin `video_id`
+    usan el primer capítulo, que es el que mostraba la web.
+    """
+    ref_id = cal_row.get("video_id")
+    ref: VideoRecord | None
+    if ref_id is not None:
+        ref = next((c for c in chapters if str(c.id) == str(ref_id)), None)
+        if ref is None:
+            raise CalibrationError(
+                "El video de referencia de los mojones no pertenece a este relevamiento."
+            )
+    else:
+        ref = min(chapters, key=lambda c: c.chapter_index) if chapters else None
+    if ref is None:
+        return None, False
+    raw = _resolve_video_start_utc(ref, chapters)
+    if raw is not None:
+        return raw, False
+    if gps_points:
+        # Igual que assess_gps_sync sin reloj de video: inicio del GPX + capítulos previos.
+        anchored = gps_points[0].timestamp_utc + timedelta(
+            seconds=max(0.0, ref.time_offset_seconds)
+        )
+        return anchored, True
+    return None, False
+
+
+def _survey_track_origin_utc(
+    raw_survey_start_utc: datetime | None,
+    *,
+    gps_points: list[GpsPoint],
+    sync: GpsSyncAssessment,
+    offset_seconds: float,
+) -> datetime | None:
+    """Instante GPS del inicio del relevamiento (auditoría A-09: incluye el desfase)."""
+    if raw_survey_start_utc is not None:
+        base: datetime | None = raw_survey_start_utc
+    elif sync.anchored_without_video_clock and gps_points:
+        base = gps_points[0].timestamp_utc
+    else:
+        base = sync.effective_video_start_utc
+    if base is None:
+        return None
+    return base + timedelta(seconds=float(offset_seconds))
+
+
+def _segment_bounds(job: dict[str, Any], video: VideoRecord) -> tuple[float, float]:
+    """Segundos [inicio, fin) del segmento. Sin duración conocida no se procesa (B-07)."""
+    seg_start = float(job.get("segment_start_seconds") or 0.0)
+    raw_end = job.get("segment_end_seconds")
+    if raw_end is not None and float(raw_end) > seg_start:
+        return seg_start, float(raw_end)
+    if video.duration_seconds is None:
+        raise ValueError(
+            "El video no tiene duración registrada; no se puede segmentar sin leerla primero "
+            "(antes se procesaba solo el primer segundo)."
+        )
+    return seg_start, max(seg_start + 1.0, float(video.duration_seconds))
+
+
 def _resolve_quality_thresholds(
     settings: WorkerSettings,
     quality_config: dict[str, Any] | None,
@@ -142,6 +211,7 @@ def _resolve_active_calibration(
     run_id: str | None = None,
     job_id: str | None = None,
     log_warnings: bool = False,
+    chapters: list[VideoRecord] | None = None,
 ) -> tuple[GpxTrackIndex | None, ChainageCalibrationResult | None, dict[str, Any] | None]:
     """Resuelve GPX track index + calibración activa de mojones de referencia si existe."""
     if len(gps_points) < 2:
@@ -169,14 +239,19 @@ def _resolve_active_calibration(
             )
         )
 
+    if chapters:
+        ref_start, ref_assumed = _calibration_reference_start(cal_row, chapters, gps_points)
+    else:
+        ref_start, ref_assumed = sync_effective_start, False
+
     tol = float(cal_row.get("factor_tolerance") or settings.chainage_factor_tolerance)
     cal_res = calibrate_chainage(
         gpx_index,
         inputs,
         direction=cal_row["direction"],
-        effective_video_start_utc=sync_effective_start,
+        effective_video_start_utc=ref_start,
         gps_time_offset_seconds=float(survey.gps_time_offset_seconds),
-        sync_assumed_start=sync_assumed_start,
+        sync_assumed_start=sync_assumed_start or ref_assumed,
         max_gps_gap_seconds=settings.max_gps_gap_seconds,
         factor_tolerance=tol,
     )
@@ -400,14 +475,7 @@ def handle_extract_frames(
 
     run_id = str(job["run_id"])
     seg_idx = int(job["segment_index"])
-    seg_start = float(job.get("segment_start_seconds") or 0.0)
-    seg_end = float(
-        job.get("segment_end_seconds")
-        if job.get("segment_end_seconds") is not None
-        else (video.duration_seconds or seg_start + 1.0)
-    )
-    if seg_end <= seg_start:
-        seg_end = max(seg_start + 1.0, float(video.duration_seconds or seg_start + 1.0))
+    seg_start, seg_end = _segment_bounds(job, video)
 
     thresholds = _resolve_quality_thresholds(settings, survey.quality_config)
     raw_video_start_utc = _resolve_video_start_utc(video, chapters)
@@ -482,6 +550,7 @@ def handle_extract_frames(
             run_id=run_id,
             job_id=str(job["id"]),
             log_warnings=(seg_idx == 0),
+            chapters=chapters,
         )
     except CalibrationError as cal_exc:
         raise ValueError(f"Error en mojones de referencia: {cal_exc}") from cal_exc
@@ -497,14 +566,11 @@ def handle_extract_frames(
 
     effective_start_utc = sync.effective_video_start_utc
     has_gps_sync = bool(gps_points and effective_start_utc is not None)
-    track_origin = (
-        raw_survey_start_utc
-        if raw_survey_start_utc is not None
-        else (
-            gps_points[0].timestamp_utc
-            if (sync.anchored_without_video_clock and gps_points)
-            else effective_start_utc
-        )
+    track_origin = _survey_track_origin_utc(
+        raw_survey_start_utc,
+        gps_points=gps_points,
+        sync=sync,
+        offset_seconds=survey.gps_time_offset_seconds,
     )
 
     last_selected_pos: InterpolatedPosition | None = None
@@ -1199,6 +1265,7 @@ def handle_render_labeled_video(
             run_id=run_id,
             job_id=str(job["id"]),
             log_warnings=False,
+            chapters=chapters,
         )
     except CalibrationError as cal_exc:
         raise ValueError(f"Error en mojones para video rotulado: {cal_exc}") from cal_exc
@@ -1368,6 +1435,7 @@ def handle_recalculate_chainage(
         run_id=run_id,
         job_id=str(job["id"]),
         log_warnings=True,
+        chapters=chapters,
     )
     if cal_res is None or cal_row is None or gpx_index is None:
         queue.complete_job(

@@ -37,6 +37,55 @@ export interface ChainagePreviewResult {
 
 const EARTH_RADIUS_M = 6_371_000;
 
+// --- Márgenes y tolerancias únicos con el worker (auditoría B-07). Deben coincidir con
+// worker/src/vial_worker/gps.py y chainage.py; chainage.audit.test.ts lo verifica.
+/** Margen admitido antes del primer y después del último punto del GPS. */
+export const GPS_EDGE_MARGIN_SECONDS = 1.0;
+/** Desplazamiento mínimo para acumular distancia (ruido con el vehículo detenido, M-08). */
+export const GPS_JITTER_THRESHOLD_M = 10.0;
+/** Tolerancia para considerar que un punto está «en» un mojón y no extrapolado. */
+export const MILESTONE_EDGE_TOLERANCE_M = 0.01;
+
+/**
+ * Distancia acumulada por punto sin sumar el ruido del receptor (auditoría M-08). Mismo
+ * algoritmo que cumulative_track_distances del worker: se acumula solo cuando el punto se
+ * aleja GPS_JITTER_THRESHOLD_M del último punto aceptado; los intermedios reciben la distancia
+ * de su proyección sobre ese tramo, sin retroceder.
+ */
+export function cumulativeTrackDistances(
+  points: Array<{ lat: number; lon: number }>,
+): number[] {
+  if (points.length === 0) return [];
+  const cum = new Array<number>(points.length).fill(0);
+  let anchor = 0;
+  for (let idx = 1; idx < points.length; idx++) {
+    const a = points[anchor];
+    const b = points[idx];
+    const seg = haversineMeters(a.lat, a.lon, b.lat, b.lon);
+    if (seg < GPS_JITTER_THRESHOLD_M) {
+      cum[idx] = cum[anchor];
+      continue;
+    }
+    const cosLat = Math.max(0.2, Math.cos((a.lat * Math.PI) / 180));
+    const bx = (b.lon - a.lon) * 111_320 * cosLat;
+    const by = (b.lat - a.lat) * 111_320;
+    const lenSq = bx * bx + by * by;
+    let floorM = cum[anchor];
+    for (let mid = anchor + 1; mid < idx; mid++) {
+      const m = points[mid];
+      const mx = (m.lon - a.lon) * 111_320 * cosLat;
+      const my = (m.lat - a.lat) * 111_320;
+      const frac =
+        lenSq <= 1e-12 ? 0 : Math.max(0, Math.min(1, (mx * bx + my * by) / lenSq));
+      floorM = Math.max(floorM, cum[anchor] + frac * seg);
+      cum[mid] = floorM;
+    }
+    cum[idx] = cum[anchor] + seg;
+    anchor = idx;
+  }
+  return cum;
+}
+
 export function haversineMeters(
   lat1: number,
   lon1: number,
@@ -109,22 +158,14 @@ export function parseGpxText(gpxXml: string): BrowserGpsPoint[] {
   }
 
   rawPts.sort((a, b) => a.timestampMs - b.timestampMs);
-  const deduped: BrowserGpsPoint[] = [];
-  let cum = 0;
+  const deduped: Array<{ timestampMs: number; lat: number; lon: number }> = [];
   for (const pt of rawPts) {
-    if (deduped.length > 0) {
-      const prev = deduped[deduped.length - 1];
-      if (pt.timestampMs <= prev.timestampMs) continue;
-      cum += haversineMeters(prev.lat, prev.lon, pt.lat, pt.lon);
-    }
-    deduped.push({
-      timestampMs: pt.timestampMs,
-      lat: pt.lat,
-      lon: pt.lon,
-      cumDistM: cum,
-    });
+    const prev = deduped[deduped.length - 1];
+    if (prev && pt.timestampMs <= prev.timestampMs) continue;
+    deduped.push(pt);
   }
-  return deduped;
+  const cum = cumulativeTrackDistances(deduped);
+  return deduped.map((pt, i) => ({ ...pt, cumDistM: cum[i] }));
 }
 
 export function sampleTrackAtTime(
@@ -134,11 +175,12 @@ export function sampleTrackAtTime(
 ): { cumDistM: number; lat: number; lon: number } | null {
   if (points.length < 2) return null;
   const maxGapMs = maxGapSeconds * 1000;
+  const edgeMs = GPS_EDGE_MARGIN_SECONDS * 1000;
   const first = points[0];
   const last = points[points.length - 1];
   if (
-    targetTimestampMs < first.timestampMs - maxGapMs ||
-    targetTimestampMs > last.timestampMs + maxGapMs
+    targetTimestampMs < first.timestampMs - edgeMs ||
+    targetTimestampMs > last.timestampMs + edgeMs
   ) {
     return null;
   }
@@ -162,6 +204,8 @@ export function sampleTrackAtTime(
   const p0 = points[lo];
   const p1 = points[hi];
   const dt = p1.timestampMs - p0.timestampMs;
+  // Igual que el worker (B-07): dentro de un hueco mayor al máximo solo hay posición cerca
+  // (≤ maxGap) de un punto real.
   if (dt > maxGapMs) {
     const nearestGap = Math.min(
       Math.abs(targetTimestampMs - p0.timestampMs),
@@ -480,13 +524,26 @@ export function previewChainageCalibration(params: {
     );
   }
 
+  // Auditoría M-07: si el sentido declarado contradice el orden de los mojones sobre el GPX,
+  // no se puede guardar (la base también lo rechaza).
   const s = direction === "ascendente" ? 1 : -1;
   const deltaKm = milestoneB.km - milestoneA.km;
   const deltaD = resB.dM - resA.dM;
   if (deltaKm * deltaD * s <= 0) {
-    warnings.push(
-      `El sentido «${direction}» no coincide con el orden de los mojones (km ${milestoneA.km} → km ${milestoneB.km}).`,
-    );
+    return {
+      valid: false,
+      mode: "two_milestones",
+      correctionFactor: Number(f.toFixed(6)),
+      dAMeters: Number(resA.dM.toFixed(2)),
+      dBMeters: Number(resB.dM.toFixed(2)),
+      milestoneACoords: { lat: resA.lat, lon: resA.lon },
+      milestoneBCoords: { lat: resB.lat, lon: resB.lon },
+      suggestedOffsetSeconds: null,
+      warnings,
+      error:
+        `El sentido declarado («${direction}») contradice los mojones: de km ${milestoneA.km} a km ` +
+        `${milestoneB.km} la progresiva va al revés sobre el recorrido. Corregí el sentido o los mojones.`,
+    };
   }
 
   const suggested = suggestOffsetForTwoMilestones(
@@ -546,8 +603,8 @@ export function evaluateChainageFromPoints(params: {
     params.dBMeters !== null &&
     !params.syncAssumedStart
   ) {
-    const lo = Math.min(params.dAMeters, params.dBMeters) - 1e-6;
-    const hi = Math.max(params.dAMeters, params.dBMeters) + 1e-6;
+    const lo = Math.min(params.dAMeters, params.dBMeters) - MILESTONE_EDGE_TOLERANCE_M;
+    const hi = Math.max(params.dAMeters, params.dBMeters) + MILESTONE_EDGE_TOLERANCE_M;
     confidence = s.cumDistM >= lo && s.cumDistM <= hi ? "B" : "C";
   }
   return {
