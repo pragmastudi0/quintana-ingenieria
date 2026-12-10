@@ -161,6 +161,41 @@ Convenciones:
   - Afirmaciones prohibidas en `audit-t4-export-pdf.test.ts`: con control positivo; pasa porque el PDF no las contiene.
 - B-09 se resolvió con un SHA-256 incremental propio en TypeScript (`web/src/lib/sha256-stream.ts`), sin la dependencia `hash-wasm` del plan. Se verifica contra `crypto.subtle` en los bordes de bloque.
 
+## Verificación de cierre (2026-12-10, después de la tanda 4)
+
+Mini-auditoría de los hallazgos Críticos y Altos sobre la base recién reseteada (`supabase db reset`), en el commit `888e695`.
+
+- Se re-ejecutaron sin cambios los demos originales (`demo.sql`, `demo2.sql` y `demo3.sql`). La única diferencia es `ON_ERROR_ROLLBACK`, para que un ataque rechazado no aborte los siguientes.
+- Se corrió el demo HTTP de Storage contra la API local.
+- Se revisaron privilegios en `information_schema` y `pg_proc`.
+- Se corrieron los tests específicos de cada hallazgo.
+
+**Compuerta completa:** pgTAP 17 archivos / 333 tests, ruff OK, pytest 108 pasados (0 salteados, con `DATABASE_URL`), lint, typecheck, Vitest 26 archivos / 105 tests, build OK y `pnpm audit` sin vulnerabilidades.
+
+| ID | Demo o comprobación | Resultado antes | Resultado ahora | Tests que lo cubren | Estado |
+|---|---|---|---|---|---|
+| C-01 | D1a–D1d; llamada directa a `emit_report` | `UPDATE`/`INSERT` directo a `emitido` con hash arbitrario, y `/verificar` lo certificaba | `permission denied for table reports` (UPDATE e INSERT). `emit_report` como authenticated da `permission denied for function`. Como service_role exige que el PDF exista en Storage. `verify_evidence_hash` no reconoce ninguno de los dos hashes. Ninguna columna de emisión es escribible por `authenticated`. La clave service_role solo aparece en `lib/supabase/admin.ts` y en el route handler. | pgTAP 13 (14 aserciones C-01), `route.audit.test.ts` | **cerrado** |
+| C-02 | HTTP: POST `x-upsert`, PUT y DELETE de un usuario admin sobre objetos existentes en `survey-videos`, `survey-gps` y `survey-reports` | El contenido pasaba de `ORIGINAL` a `ADULTERADO` | 403 «new row violates row-level security policy» (400 en PUT y DELETE). El contenido final sigue siendo `ORIGINAL` en los tres buckets. No hay políticas UPDATE ni DELETE en `storage.objects`. | pgTAP 13 (C-02), `audit-t1-uploads.test.tsx` | **cerrado** |
+| A-01 | D2 | Se cambiaban `survey_id`, `recorded_at`, duración, estado y capítulo | `permission denied for table survey_videos`. `authenticated` no puede escribir `sha256`, `recorded_at`, duración ni desfase. El trigger congela relevamiento, organización, capítulo y estado una vez subido. | pgTAP 13 (A-01), `audit-t1-uploads.test.tsx` | **cerrado** |
+| A-02 | D3, D3b | Una validación con fecha 2099 tapaba las posteriores | INSERT directo: `permission denied`. La validación por RPC queda vigente con la fecha del servidor. | pgTAP 13 (A-02) | **cerrado** |
+| A-03 | D4, `demo2.sql`; B-05 | Un viewer validaba y creaba relevamientos; un operador emitía y compartía | Viewer: «Observación no encontrada o sin permisos» y violación de RLS en `surveys`. Operador: «No se pudo compartir el informe» y sin permiso para emitir. Licencias: la firma sin motivo ya no existe. | pgTAP 14 (20 aserciones A-03), pgTAP 17, `audit-t1-report-roles.test.tsx` | **cerrado** |
+| A-04 | Mojón tomado en el capítulo 2 | Se aplicaba relativo al capítulo 1 | El instante se ancla al video de la calibración para todos los capítulos, y la web envía el video realmente mostrado. | `test_a04_milestone_is_anchored_to_calibration_video_for_every_chapter`, `audit-t2-calibration-video.test.tsx`, pgTAP 15 | **cerrado** |
+| A-05 | Eje en L de 1 km + 1 km en latitud −34 | Fracción en grados por largo geodésico | Fracción y largo en EPSG:32720. Fuera de los mojones se extrapola desde el más cercano (C). Sin referencia: `none`. | pgTAP 15 (13 aserciones A-05) | **cerrado** |
+| A-06 | SIGTERM sin cancelación real | Se borraban los fotogramas y había falsos negativos | Sin cancelación real, el trabajo vuelve a la cola con sus fotogramas. Si falta un JPEG listado, el trabajo falla. | `test_a06_*` (4) | **cerrado** |
+| A-07 | Dos baches lado a lado; 26 baches cada 8 m | 1 observación en cada caso | 2 observaciones, y una por bache. Tope de 25 m con km de inicio y fin. | `test_a07_*` (4), pgTAP 16 | **cerrado** |
+| A-08 | Imagen faltante o ilegible | Se usaba una imagen negra sin aviso | Error explícito, y se cuentan las imágenes evaluadas. | `test_a08_*` (3) | **cerrado** |
+| A-09 | Desfase GPS de 3 h | `track_origin` sin el desfase | `track_origin` incluye `gps_time_offset_seconds`. | `test_a09_track_origin_includes_gps_time_offset` | **cerrado** |
+| A-10 | Dos videos con el mismo sha declarado | Compartían la caché entre organizaciones | La caché va por `<video_id>-<sha>` y se re-hashea si el sha no viene del propio video. | `test_a10_*` (2) | **cerrado** |
+
+Otras comprobaciones:
+- D5: otra organización proyecta sobre una ruta ajena y obtiene `null` (M-05).
+- D6: `anon` recibe `permission denied for function sync_marking_works_for_survey`. Solo `verify_evidence_hash` es ejecutable por `anon` (B-01).
+- D7: TRUNCATE da `permission denied`, y ningún rol `anon` o `authenticated` tiene ese privilegio (M-01).
+- D8: el comitente ve 0 relevamientos, observaciones, videos e informes no compartidos.
+- `demo3.sql`: un borrador compartido no es visible para el comitente (M-02).
+
+**Quedan abiertos por decisión del usuario:** M-11 (se mantiene la severidad propuesta). Las corridas `mock` explícitas siguen pudiendo crearse por RPC directa o en tests (la web no las ofrece). El usuario tiene que confirmar si se eliminan del todo.
+
 ## 3. Resultado real de la compuerta
 
 | Comando | Resultado |
