@@ -63,11 +63,11 @@ export function GridReview({ items, frameUrls, onConfirm, onOpen, footerExtra }:
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-[#526066]">
+      <p className="text-xs text-ink-muted">
         Todas vienen marcadas como correctas. Tocá una para <strong>desmarcarla</strong> si está mal (queda
         pendiente para revisarla de a una). Doble clic abre el detalle.
       </p>
-      <div ref={scrollRef} className="max-h-[70vh] overflow-y-auto rounded-xl border border-[#E3DFD6] bg-[#FAF9F6] p-2">
+      <div ref={scrollRef} className="max-h-[70vh] overflow-y-auto rounded-[var(--radius-lg)] border border-line bg-surface-muted p-2">
         <ul className="grid grid-cols-2 gap-2 md:grid-cols-3">
           {items.map((o, i) => {
             const isMarked = !unmarked.has(o.id);
@@ -79,8 +79,8 @@ export function GridReview({ items, frameUrls, onConfirm, onOpen, footerExtra }:
                   aria-label={`Detección ${i + 1}: ${o.effective_class_label}, confianza ${Math.round(Number(o.confidence) * 100)} %`}
                   onClick={() => toggle(o.id)}
                   onDoubleClick={() => onOpen(o.id)}
-                  className={`relative block w-full overflow-hidden rounded-lg border-2 text-left transition ${
-                    isMarked ? "border-emerald-600" : "border-[#C9C4B8] opacity-60"
+                  className={`relative block w-full overflow-hidden rounded-[var(--radius-md)] border-2 text-left transition ${
+                    isMarked ? "border-ok" : "border-line-strong opacity-60"
                   }`}
                 >
                   <FrameWithBox
@@ -93,12 +93,12 @@ export function GridReview({ items, frameUrls, onConfirm, onOpen, footerExtra }:
                   <span
                     aria-hidden="true"
                     className={`absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold ${
-                      isMarked ? "bg-emerald-600 text-white" : "bg-white text-[#526066]"
+                      isMarked ? "bg-ok text-white" : "bg-surface text-ink-muted"
                     }`}
                   >
                     {isMarked ? "✓" : "–"}
                   </span>
-                  <span className="block bg-white px-2 py-1 text-[11px] text-[#162328]">
+                  <span className="block bg-surface px-2 py-1 text-[11px] text-ink">
                     {o.effective_class_label} · {Math.round(Number(o.confidence) * 100)} %
                   </span>
                 </button>
@@ -111,9 +111,9 @@ export function GridReview({ items, frameUrls, onConfirm, onOpen, footerExtra }:
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         {!reachedEnd ? (
-          <p className="text-xs text-amber-800">Recorré la grilla hasta el final para habilitar la confirmación.</p>
+          <p className="text-xs text-warn">Recorré la grilla hasta el final para habilitar la confirmación.</p>
         ) : (
-          <p className="text-xs text-[#526066]">
+          <p className="text-xs text-ink-muted">
             {marked.length} marcadas · {items.length - marked.length} quedan pendientes
           </p>
         )}
@@ -123,14 +123,14 @@ export function GridReview({ items, frameUrls, onConfirm, onOpen, footerExtra }:
             type="button"
             onClick={handleConfirm}
             disabled={!reachedEnd || busy || marked.length === 0}
-            className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B2E39] disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-40"
           >
             {`Confirmar las ${marked.length} marcadas`}
           </button>
         </div>
       </div>
       {error && (
-        <p role="alert" className="text-xs text-red-700">
+        <p role="alert" className="text-xs text-danger">
           {error}
         </p>
       )}

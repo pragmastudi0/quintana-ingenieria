@@ -47,13 +47,20 @@ export interface ReviewPanelProps {
   gridFooterExtra?: React.ReactNode;
   renderQuickExtra?: (item: ObservationMapRow) => React.ReactNode;
   renderZoneExtra?: (zone: ProposedZone) => React.ReactNode;
+  /**
+   * «run» (por defecto): un solo análisis. «multi»: bandeja global con relevamientos de
+   * distintas rutas; sin Zonas, franja de km ni cierre, que solo tienen sentido en uno.
+   */
+  scope?: "run" | "multi";
 }
 
 const TAB_LABELS: Record<TabKey, string> = { alta: "Alta", media: "Media", baja: "Baja", zonas: "Zonas" };
 const MAX_SIGNED = 150;
 
 export function ReviewPanel(props: ReviewPanelProps) {
-  const { observations, tiers, classes, videoUrls, canClose, signFrames } = props;
+  const { observations, tiers, classes, videoUrls, signFrames } = props;
+  const single = (props.scope ?? "run") === "run";
+  const canClose = props.canClose && single;
   const [tab, setTab] = useState<TabKey>("alta");
   const [internalKm, setInternalKm] = useState<number | null>(null);
   const selectedKm = props.selectedKm !== undefined ? props.selectedKm : internalKm;
@@ -145,13 +152,13 @@ export function ReviewPanel(props: ReviewPanelProps) {
 
   function severitySelect(label: string, value: SeverityLevel | "", onChange: (v: SeverityLevel | "") => void) {
     return (
-      <label className="flex items-center gap-2 text-xs text-[#526066]">
+      <label className="flex items-center gap-2 text-xs text-ink-muted">
         {label}
         <select
           aria-label={label}
           value={value}
           onChange={(e) => onChange(e.target.value as SeverityLevel | "")}
-          className="rounded-lg border border-[#C9C4B8] bg-white px-2 py-1 text-xs text-[#162328]"
+          className="rounded-[var(--radius-md)] border border-line-strong bg-surface px-2 py-1 text-xs text-ink"
         >
           <option value="">Sin asignar</option>
           {SEVERITY_LEVELS.map((l) => (
@@ -167,11 +174,11 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const tabCount = (k: TabKey) => (k === "zonas" ? zones.length : trays[k].length);
 
   return (
-    <section data-testid="review-panel" className="space-y-4 rounded-2xl border border-[#DFDBD2] bg-white p-5 shadow-sm">
+    <section data-testid="review-panel" className="space-y-4 rounded-[var(--radius-lg)] border border-line bg-surface p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-[#162328]">Revisión de deterioros</h2>
-          <p className="text-xs text-[#526066]">
+          <h2 className="text-lg font-semibold text-ink">Revisión de deterioros</h2>
+          <p className="text-xs text-ink-muted">
             {allPending === 0
               ? "No queda nada sin revisar."
               : `Quedan ${allPending} sin revisar. Empezá por «Alta»: casi siempre son correctos.`}
@@ -181,7 +188,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
           <button
             type="button"
             onClick={() => setConfirmingClose(true)}
-            className="rounded-lg border border-[#C9C4B8] bg-white px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#FAF9F6]"
+            className="rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted"
           >
             Cerrar revisión
           </button>
@@ -189,7 +196,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
       </div>
 
       {confirmingClose && (
-        <div role="alertdialog" aria-label="Cerrar la revisión" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+        <div role="alertdialog" aria-label="Cerrar la revisión" className="space-y-2 rounded-[var(--radius-lg)] border border-warn/30 bg-warn-soft p-4 text-sm text-warn">
           <p className="font-semibold">{`${allPending} detecciones sin revisar pasarán a «No revisado».`}</p>
           <p className="text-xs">
             «No revisado» no es «descartado»: queda registrado con tu nombre y la hora, y esas detecciones no entran en el
@@ -200,7 +207,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
               type="button"
               disabled={closing}
               onClick={() => void handleClose()}
-              className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+              className="rounded-[var(--radius-md)] bg-primary px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
             >
               Sí, cerrar la revisión
             </button>
@@ -208,26 +215,26 @@ export function ReviewPanel(props: ReviewPanelProps) {
               type="button"
               disabled={closing}
               onClick={() => setConfirmingClose(false)}
-              className="rounded-lg border border-[#C9C4B8] bg-white px-3 py-1.5 text-xs"
+              className="rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 py-1.5 text-xs"
             >
               Cancelar
             </button>
           </div>
           {closeError && (
-            <p role="alert" className="text-xs text-red-700">
+            <p role="alert" className="text-xs text-danger">
               {closeError}
             </p>
           )}
         </div>
       )}
 
-      <KmStrip buckets={buckets} selectedKm={selectedKm} onSelect={setSelectedKm} />
+      {single && <KmStrip buckets={buckets} selectedKm={selectedKm} onSelect={setSelectedKm} />}
       {selectedKm !== null && (
-        <p className="text-xs font-medium text-[#0F3D4C]">Mostrando solo el km {selectedKm}.</p>
+        <p className="text-xs font-medium text-primary">Mostrando solo el km {selectedKm}.</p>
       )}
 
       <div role="tablist" aria-label="Bandejas" className="flex flex-wrap gap-2">
-        {(["alta", "media", "baja", "zonas"] as TabKey[]).map((k) => (
+        {((single ? ["alta", "media", "baja", "zonas"] : ["alta", "media", "baja"]) as TabKey[]).map((k) => (
           <button
             key={k}
             role="tab"
@@ -238,17 +245,17 @@ export function ReviewPanel(props: ReviewPanelProps) {
               setShowSetAside(false);
             }}
             className={`rounded-full px-3.5 py-1.5 text-sm font-medium ${
-              tab === k ? "bg-[#0F3D4C] text-white" : "bg-[#EFECE4] text-[#162328] hover:bg-[#E4E0D5]"
+              tab === k ? "bg-primary text-white" : "bg-surface-muted text-ink hover:bg-line"
             }`}
           >
-            {TAB_LABELS[k]} <span className="ml-1 rounded-full bg-white/20 px-1.5 text-xs">{tabCount(k)}</span>
+            {TAB_LABELS[k]} <span className="ml-1 rounded-full bg-surface/20 px-1.5 text-xs">{tabCount(k)}</span>
             <span className="sr-only"> pendientes</span>
           </button>
         ))}
       </div>
 
-      <details className="text-xs text-[#526066]">
-        <summary className="cursor-pointer select-none font-medium text-[#0F3D4C]">¿Cómo se calcularon las bandejas?</summary>
+      <details className="text-xs text-ink-muted">
+        <summary className="cursor-pointer select-none font-medium text-primary">¿Cómo se calcularon las bandejas?</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           {explainTiers(tiers).map((line) => (
             <li key={line}>{line}</li>
@@ -260,7 +267,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
         {tab === "alta" &&
           (showSetAside ? (
             <div className="space-y-2">
-              <button type="button" onClick={() => setShowSetAside(false)} className="text-xs text-[#0F3D4C] underline">
+              <button type="button" onClick={() => setShowSetAside(false)} className="text-xs text-primary underline">
                 ← Volver a la grilla
               </button>
               <QuickReview
@@ -279,13 +286,13 @@ export function ReviewPanel(props: ReviewPanelProps) {
                 <button
                   type="button"
                   onClick={() => setShowSetAside(true)}
-                  className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900"
+                  className="rounded-[var(--radius-md)] border border-warn/30 bg-warn-soft px-3 py-1.5 text-xs font-medium text-warn"
                 >
                   {`Revisar de a una las ${setAsideItems.length} desmarcadas`}
                 </button>
               )}
               {gridItems.length === 0 ? (
-                <p className="text-sm text-[#526066]">No quedan pendientes en esta bandeja.</p>
+                <p className="text-sm text-ink-muted">No quedan pendientes en esta bandeja.</p>
               ) : (
                 <GridReview
                   key={`grid-${gridRound}-${selectedKm}`}

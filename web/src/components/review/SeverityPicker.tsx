@@ -16,13 +16,13 @@ export function SeverityPicker({ value, onChange, label = "Severidad visual (opc
   const options: Array<{ value: SeverityLevel | ""; label: string }> = [{ value: "", label: "Sin asignar" }, ...SEVERITY_LEVELS];
   return (
     <div role="radiogroup" aria-label={label} className="space-y-1">
-      {!compact && <p className="text-xs font-medium text-[#526066]">{label}</p>}
+      {!compact && <p className="text-xs font-medium text-ink-muted">{label}</p>}
       <div className="flex flex-wrap gap-1.5">
         {options.map((o) => (
           <label
             key={o.value || "none"}
-            className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-medium ${
-              value === o.value ? "border-[#0F3D4C] bg-[#0F3D4C] text-white" : "border-[#C9C4B8] bg-white text-[#162328]"
+            className={`cursor-pointer rounded-[var(--radius-md)] border px-2.5 py-1 text-xs font-medium ${
+              value === o.value ? "border-primary bg-primary text-white" : "border-line-strong bg-surface text-ink"
             }`}
           >
             <input

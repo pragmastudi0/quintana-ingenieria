@@ -27,14 +27,14 @@ export function FrameWithBox({ src, bbox, frameWidth, frameHeight, alt, classNam
   const r = bboxRect(bbox);
   return (
     <div
-      className={`relative overflow-hidden bg-[#162328] ${className}`}
+      className={`relative overflow-hidden bg-ink ${className}`}
       style={{ aspectRatio: `${fw} / ${fh}` }}
     >
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt={alt} className="absolute inset-0 h-full w-full object-cover" draggable={false} />
       ) : (
-        <div className="absolute inset-0 animate-pulse bg-[#22343B]" aria-label={alt} />
+        <div className="absolute inset-0 animate-pulse bg-ink" aria-label={alt} />
       )}
       <svg
         viewBox={`0 0 ${fw} ${fh}`}

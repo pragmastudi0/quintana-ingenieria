@@ -48,11 +48,11 @@ export function ZoneReview({ zones, observations, frameUrls, maxGapM, onMaxGapCh
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <p className="max-w-xl text-xs text-[#526066]">
+        <p className="max-w-xl text-xs text-ink-muted">
           Detecciones seguidas de la misma clase, a menos de {maxGapM} m entre sí. Mirá las 4 fotos y decidí por
           toda la zona; queda registrado en cada detección.
         </p>
-        <label className="text-xs text-[#526066]">
+        <label className="text-xs text-ink-muted">
           Distancia máxima entre detecciones (m)
           <input
             type="number"
@@ -63,13 +63,13 @@ export function ZoneReview({ zones, observations, frameUrls, maxGapM, onMaxGapCh
               const v = Number(e.target.value);
               if (Number.isFinite(v) && v > 0) onMaxGapChange(v);
             }}
-            className="ml-2 w-20 rounded-lg border border-[#C9C4B8] px-2 py-1 text-sm"
+            className="ml-2 w-20 rounded-[var(--radius-md)] border border-line-strong px-2 py-1 text-sm"
           />
         </label>
       </div>
 
       {zones.length === 0 ? (
-        <p className="text-sm text-[#526066]">No hay zonas propuestas con esta distancia.</p>
+        <p className="text-sm text-ink-muted">No hay zonas propuestas con esta distancia.</p>
       ) : (
         <div className="grid gap-4 lg:grid-cols-3">
           <ul className="max-h-[60vh] space-y-1.5 overflow-y-auto">
@@ -79,14 +79,14 @@ export function ZoneReview({ zones, observations, frameUrls, maxGapM, onMaxGapCh
                   type="button"
                   onClick={() => setSelectedKey(z.key)}
                   aria-label={`Zona ${i + 1}: ${z.classLabel}, ${z.observationIds.length} detecciones`}
-                  className={`w-full rounded-lg border px-3 py-2 text-left text-xs ${
-                    z.key === selectedKey ? "border-[#0F3D4C] bg-[#0F3D4C]/5" : "border-[#DFDBD2] bg-white hover:border-[#0F3D4C]/50"
+                  className={`w-full rounded-[var(--radius-md)] border px-3 py-2 text-left text-xs ${
+                    z.key === selectedKey ? "border-primary bg-primary/5" : "border-line bg-surface hover:border-primary/50"
                   }`}
                 >
-                  <strong className="text-[#162328]">
+                  <strong className="text-ink">
                     {z.classLabel} · {z.observationIds.length}
                   </strong>
-                  <span className="block text-[#526066]">{kmShort(z)}</span>
+                  <span className="block text-ink-muted">{kmShort(z)}</span>
                 </button>
               </li>
             ))}
@@ -95,7 +95,7 @@ export function ZoneReview({ zones, observations, frameUrls, maxGapM, onMaxGapCh
           <div className="lg:col-span-2">
             {selected ? (
               <div className="space-y-3">
-                <p className="text-sm font-semibold text-[#162328]">
+                <p className="text-sm font-semibold text-ink">
                   {selected.classLabel}: {formatKm(selected.kmStart)} → {formatKm(selected.kmEnd)}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
@@ -103,7 +103,7 @@ export function ZoneReview({ zones, observations, frameUrls, maxGapM, onMaxGapCh
                     const o = byId.get(id);
                     if (!o) return null;
                     return (
-                      <figure key={id} data-testid="zone-photo" className="overflow-hidden rounded-lg border border-[#E3DFD6]">
+                      <figure key={id} data-testid="zone-photo" className="overflow-hidden rounded-[var(--radius-md)] border border-line">
                         <FrameWithBox
                           src={frameUrls[o.frame_storage_path]}
                           bbox={o.bbox}
@@ -111,7 +111,7 @@ export function ZoneReview({ zones, observations, frameUrls, maxGapM, onMaxGapCh
                           frameHeight={o.frame_height}
                           alt={`${PHOTO_LABELS[i] ?? "Foto"} de la zona`}
                         />
-                        <figcaption className="bg-white px-2 py-1 text-[11px] text-[#526066]">
+                        <figcaption className="bg-surface px-2 py-1 text-[11px] text-ink-muted">
                           {PHOTO_LABELS[i] ?? "Foto"} · {Math.round(Number(o.confidence) * 100)} %
                         </figcaption>
                       </figure>
@@ -124,7 +124,7 @@ export function ZoneReview({ zones, observations, frameUrls, maxGapM, onMaxGapCh
                     type="button"
                     disabled={busy}
                     onClick={() => void decide("rechazado")}
-                    className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 disabled:opacity-50"
+                    className="rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft px-3 py-2 text-sm font-semibold text-danger disabled:opacity-50"
                   >
                     {`Descartar las ${selected.observationIds.length} de la zona`}
                   </button>
@@ -132,19 +132,19 @@ export function ZoneReview({ zones, observations, frameUrls, maxGapM, onMaxGapCh
                     type="button"
                     disabled={busy}
                     onClick={() => void decide("confirmado")}
-                    className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                    className="rounded-[var(--radius-md)] bg-ok px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
                   >
                     {`Confirmar las ${selected.observationIds.length} de la zona`}
                   </button>
                 </div>
                 {error && (
-                  <p role="alert" className="text-xs text-red-700">
+                  <p role="alert" className="text-xs text-danger">
                     {error}
                   </p>
                 )}
               </div>
             ) : (
-              <p className="text-sm text-[#526066]">Elegí una zona para ver sus fotos.</p>
+              <p className="text-sm text-ink-muted">Elegí una zona para ver sus fotos.</p>
             )}
           </div>
         </div>

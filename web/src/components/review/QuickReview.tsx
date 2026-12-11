@@ -136,7 +136,7 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
   }, [classes, decide, decided, findUndecided, goTo, index]);
 
   if (queue.length === 0) {
-    return <p className="text-sm text-[#526066]">No quedan pendientes en esta bandeja.</p>;
+    return <p className="text-sm text-ink-muted">No quedan pendientes en esta bandeja.</p>;
   }
 
   const classLabel = classes.find((c) => c.code === selectedClass)?.label_es ?? current?.effective_class_label ?? "";
@@ -153,23 +153,23 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
           aria-valuemin={0}
           aria-valuemax={queue.length}
           aria-valuenow={doneCount}
-          className="h-2 flex-1 overflow-hidden rounded-full bg-[#E7E3D9]"
+          className="h-2 flex-1 overflow-hidden rounded-full bg-line"
         >
-          <div className="h-full bg-emerald-600 transition-all" style={{ width: `${(doneCount / queue.length) * 100}%` }} />
+          <div className="h-full bg-ok transition-all" style={{ width: `${(doneCount / queue.length) * 100}%` }} />
         </div>
-        <span className="text-xs text-[#526066]">
+        <span className="text-xs text-ink-muted">
           {doneCount} de {queue.length}
         </span>
       </div>
 
       {allDone ? (
-        <p className="rounded-xl bg-emerald-50 p-4 text-sm font-medium text-emerald-900">
+        <p className="rounded-[var(--radius-lg)] bg-ok-soft p-4 text-sm font-medium text-ok">
           Revisaste toda esta bandeja. ¡Bien!
         </p>
       ) : current ? (
         <div
           data-testid="quick-card"
-          className="grid touch-pan-y gap-4 rounded-xl border border-[#E3DFD6] bg-white p-3 lg:grid-cols-3"
+          className="grid touch-pan-y gap-4 rounded-[var(--radius-lg)] border border-line bg-surface p-3 lg:grid-cols-3"
           onPointerDown={(e) => {
             pointerStart.current = e.clientX;
           }}
@@ -186,7 +186,7 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
             <button
               type="button"
               aria-label={zoom ? "Alejar la imagen" : "Acercar la imagen"}
-              className="block w-full cursor-zoom-in overflow-hidden rounded-lg"
+              className="block w-full cursor-zoom-in overflow-hidden rounded-[var(--radius-md)]"
               onClick={(e) => {
                 if (zoom) {
                   setZoom(null);
@@ -215,13 +215,13 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
 
           <div className="space-y-3 text-sm">
             <div>
-              <p data-testid="quick-class" className="text-lg font-semibold text-[#162328]">
+              <p data-testid="quick-class" className="text-lg font-semibold text-ink">
                 {classLabel}
               </p>
               {selectedClass !== current.effective_class_code && (
-                <p className="text-xs text-amber-800">El modelo dijo: {current.effective_class_label}</p>
+                <p className="text-xs text-warn">El modelo dijo: {current.effective_class_label}</p>
               )}
-              <p className="text-xs text-[#526066]">
+              <p className="text-xs text-ink-muted">
                 Confianza de la detección {Math.round(Number(current.confidence) * 100)} % ·{" "}
                 {formatKm(current.chainage_km)}
               </p>
@@ -237,14 +237,14 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
                 autoPlay
                 controls
                 preload="metadata"
-                className="w-full rounded-lg bg-black"
+                className="w-full rounded-[var(--radius-md)] bg-black"
                 onTimeUpdate={(e) => {
                   const v = e.currentTarget;
                   if (v.currentTime >= clipEnd) v.currentTime = clipStart;
                 }}
               />
             ) : (
-              <p className="text-xs text-[#7A878C]">Sin video para mostrar el momento.</p>
+              <p className="text-xs text-ink-muted">Sin video para mostrar el momento.</p>
             )}
 
             <SeverityPicker value={severity} onChange={setSeverity} compact label="Severidad visual (opcional)" />
@@ -256,7 +256,7 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
                 type="button"
                 disabled={busy}
                 onClick={() => void decide("descartar")}
-                className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50"
+                className="rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft px-3 py-2 text-sm font-semibold text-danger hover:bg-danger-soft disabled:opacity-50"
               >
                 Descartar <kbd className="ml-1 text-xs opacity-70">D</kbd>
               </button>
@@ -264,18 +264,18 @@ export function QuickReview({ items, frameUrls, videoUrls, classes, onDecide, re
                 type="button"
                 disabled={busy}
                 onClick={() => void decide("confirmar")}
-                className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                className="rounded-[var(--radius-md)] bg-ok px-3 py-2 text-sm font-semibold text-white hover:bg-ok disabled:opacity-50"
               >
                 Confirmar <kbd className="ml-1 text-xs opacity-80">C</kbd>
               </button>
             </div>
-            <p className="text-[11px] leading-relaxed text-[#7A878C]">
+            <p className="text-[11px] leading-relaxed text-ink-muted">
               Teclas: C confirmar · D descartar ·{" "}
               {QUICK_CLASS_KEYS.map((k) => `${k.key} ${classes.find((c) => c.code === k.code)?.label_es ?? k.rdd}`).join(" · ")}{" "}
               · ← → navegar. En el celular: deslizá a la derecha para confirmar, a la izquierda para descartar.
             </p>
             {error && (
-              <p role="alert" className="text-xs text-red-700">
+              <p role="alert" className="text-xs text-danger">
                 {error}
               </p>
             )}

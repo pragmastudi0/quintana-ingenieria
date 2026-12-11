@@ -23,7 +23,7 @@ export function KmStrip({ buckets, selectedKm, onSelect }: KmStripProps) {
             aria-label={`Kilómetro ${b.km}: ${b.pending} pendientes`}
             onClick={() => onSelect(selectedKm === b.km ? null : b.km)}
             className={`min-w-[3.25rem] rounded-md px-2 py-1 text-[11px] font-semibold text-white ${
-              selectedKm === b.km ? "ring-2 ring-[#0F3D4C] ring-offset-1" : ""
+              selectedKm === b.km ? "ring-2 ring-primary ring-offset-1" : ""
             }`}
             style={{ backgroundColor: pendingColor(b.pending, max) }}
           >
@@ -35,13 +35,13 @@ export function KmStrip({ buckets, selectedKm, onSelect }: KmStripProps) {
           <button
             type="button"
             onClick={() => onSelect(null)}
-            className="rounded-md border border-[#C9C4B8] bg-white px-2 py-1 text-[11px] text-[#162328]"
+            className="rounded-md border border-line-strong bg-surface px-2 py-1 text-[11px] text-ink"
           >
             Ver todos los km
           </button>
         )}
       </div>
-      <p className="text-[11px] text-[#7A878C]">
+      <p className="text-[11px] text-ink-muted">
         Verde: sin pendientes · ámbar: algunos · rojo: muchos. El número es la cantidad sin revisar.
       </p>
     </div>

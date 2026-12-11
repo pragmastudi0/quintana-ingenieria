@@ -7,8 +7,8 @@ export function SeverityGuide({ classCode }: { classCode: string }) {
   const g = guideFor(classCode);
   if (!g) return null;
   return (
-    <details className="rounded-lg border border-[#E3DFD6] bg-[#FAF9F6] p-2 text-xs">
-      <summary className="cursor-pointer select-none font-medium text-[#0F3D4C]">
+    <details className="rounded-[var(--radius-md)] border border-line bg-surface-muted p-2 text-xs">
+      <summary className="cursor-pointer select-none font-medium text-primary">
         Guía de severidad: {g.nombre} ({g.rdd})
       </summary>
       <div className="mt-2 space-y-3">
@@ -17,14 +17,14 @@ export function SeverityGuide({ classCode }: { classCode: string }) {
           const slots = Array.from({ length: Math.max(PHOTO_SLOTS_PER_LEVEL, nivel.fotos.length) }, (_, i) => nivel.fotos[i] ?? null);
           return (
             <div key={lvl.value}>
-              <p className="font-semibold text-[#162328]">{lvl.label}</p>
-              <p className="text-[#39464B]">{nivel.criterio}</p>
+              <p className="font-semibold text-ink">{lvl.label}</p>
+              <p className="text-ink">{nivel.criterio}</p>
               <div className="mt-1 grid grid-cols-3 gap-1.5">
                 {slots.map((src, i) => (
                   <div
                     key={i}
                     data-testid="severity-photo-slot"
-                    className="flex aspect-video items-center justify-center overflow-hidden rounded border border-dashed border-[#C9C4B8] bg-white text-center text-[10px] text-[#7A878C]"
+                    className="flex aspect-video items-center justify-center overflow-hidden rounded border border-dashed border-line-strong bg-surface text-center text-[10px] text-ink-muted"
                   >
                     {src ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -38,7 +38,7 @@ export function SeverityGuide({ classCode }: { classCode: string }) {
             </div>
           );
         })}
-        <p className="text-[10px] text-[#7A878C]">
+        <p className="text-[10px] text-ink-muted">
           Criterios editables en config/severity-guide.json, para ajustarlos al catálogo del comitente.
         </p>
       </div>
