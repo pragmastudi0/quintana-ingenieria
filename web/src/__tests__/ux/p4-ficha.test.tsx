@@ -188,3 +188,14 @@ describe("dirección vieja", () => {
     await expect(mod.default({ params: Promise.resolve({ id: "s1" }) })).rejects.toThrow("REDIRECT /relevamientos/s1?tab=deterioros");
   });
 });
+
+describe("la página de servidor no llama funciones de módulos de cliente", () => {
+  it("parseSurveyTab vive en un módulo común, no en el componente de cliente", async () => {
+    const { readFileSync } = await import("node:fs");
+    const path = await import("node:path");
+    const page = readFileSync(path.join(__dirname, "../../app/(app)/relevamientos/[id]/page.tsx"), "utf8");
+    expect(page).toMatch(/import \{[^}]*parseSurveyTab[^}]*\} from "@\/lib\/survey-tabs"/);
+    const lib = readFileSync(path.join(__dirname, "../../lib/survey-tabs.ts"), "utf8");
+    expect(lib).not.toMatch(/^\s*["']use client["']/);
+  });
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 export interface TabItem {
   value: string;
@@ -23,6 +23,11 @@ export function Tabs({
   idPrefix?: string;
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  // En pantallas angostas la fila se desplaza: la pestaña elegida siempre a la vista.
+  const selectedIndex = items.findIndex((i) => i.value === value);
+  useEffect(() => {
+    refs.current[selectedIndex]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [selectedIndex]);
   function onKey(e: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next = -1;
     if (e.key === "ArrowRight") next = (index + 1) % items.length;

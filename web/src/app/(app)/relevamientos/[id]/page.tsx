@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { SurveyResultsWorkspace } from "@/components/SurveyResultsWorkspace";
-import { SurveyTabs, parseSurveyTab } from "@/components/survey/SurveyTabs";
+import { SurveyTabs } from "@/components/survey/SurveyTabs";
+import { parseSurveyTab } from "@/lib/survey-tabs";
 import { Card, CardTitle } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusChip } from "@/components/ui/StatusChip";
