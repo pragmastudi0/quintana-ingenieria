@@ -89,10 +89,10 @@ function escapeCsvCell(value: unknown): string {
 }
 
 export const VALIDATION_STATUS_LABELS: Record<string, string> = {
-  detectado_por_ia: "Detectado por IA",
+  detectado_por_ia: "Para revisar",
   confirmado: "Confirmado",
   corregido: "Corregido",
-  rechazado: "Rechazado",
+  rechazado: "Descartado",
   no_revisado: "No revisado",
 };
 

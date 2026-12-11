@@ -75,7 +75,7 @@ export function HashVerifier() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "No se pudo calcular el SHA-256 del archivo",
+          : "No se pudo calcular la huella digital del archivo",
       );
       setBusy(false);
     }
@@ -85,13 +85,12 @@ export function HashVerifier() {
     <div className="space-y-6 rounded-[var(--radius-lg)] border border-line bg-surface p-6">
       <div>
         <h2 className="text-base font-semibold text-ink">
-          Verificación criptográfica de archivos (SHA-256)
+          Verificar un archivo
         </h2>
         <p className="mt-1 text-xs text-ink-muted">
-          El cálculo del hash SHA-256 se realiza localmente en tu navegador sin
-          subir el archivo al servidor. La respuesta pública informa únicamente si
-          coincide, la fecha registrada y la versión emitida (nunca ubicaciones,
-          organización ni contenido).
+          La huella digital del archivo se calcula en tu navegador: el archivo no
+          se sube. La respuesta dice solo si coincide con uno emitido, la fecha y la
+          versión (nunca ubicaciones, empresa ni contenido).
         </p>
       </div>
 
@@ -108,7 +107,7 @@ export function HashVerifier() {
         {fileName && (
           <p className="mt-1 text-xs text-ink-muted">
             Archivo analizado: <strong>{fileName}</strong>
-            {progress !== null && progress < 100 && ` · calculando SHA-256… ${progress}%`}
+            {progress !== null && progress < 100 && ` · calculando la huella digital… ${progress}%`}
           </p>
         )}
       </div>
@@ -121,7 +120,7 @@ export function HashVerifier() {
         className="space-y-2"
       >
         <label className="block text-xs font-medium text-ink">
-          2. O pegar hash SHA-256 (64 caracteres hexadecimales)
+          2. O pegar la huella digital (64 letras y números)
         </label>
         <div className="flex flex-wrap gap-2">
           <input

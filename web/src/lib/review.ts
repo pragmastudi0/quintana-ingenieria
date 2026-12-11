@@ -124,7 +124,7 @@ export function explainTiers(t: ConfidenceTiers): string[] {
     );
   }
   lines.push(
-    "Se usan las validaciones de corridas reales de la organización; «No revisado» no cuenta. Cada vez que validás, el cálculo mejora.",
+    "Se usan las validaciones de procesamientos reales de la empresa; «No revisado» no cuenta. Cada vez que validás, el cálculo mejora.",
   );
   return lines;
 }

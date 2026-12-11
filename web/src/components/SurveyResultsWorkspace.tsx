@@ -427,7 +427,7 @@ export function SurveyResultsWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             {runs.length > 1 && (
               <select
-                aria-label="Seleccionar corrida"
+                aria-label="Seleccionar procesamiento"
                 value={selectedRunId}
                 onChange={(e) => {
                   setSelectedRunId(e.target.value);
@@ -586,7 +586,7 @@ export function SurveyResultsWorkspace({
         {show("deterioros") && (
         <div className="space-y-2 lg:col-span-5">
           <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-            Observaciones ordenadas por progresiva ({filteredObservations.length})
+            Deterioros ordenados por Progresiva (km) ({filteredObservations.length})
           </p>
 
           {filteredObservations.length === 0 ? (

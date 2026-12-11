@@ -79,7 +79,7 @@ export function ReportDetailClient({
         throw new Error(json.error || "No se pudo emitir el informe");
       }
       setStatusMsg(
-        `Informe emitido v${json.report?.version_number ?? 1} (inmutable). SHA-256: ${json.pdf_sha256}`,
+        `Informe emitido v${json.report?.version_number ?? 1} (no se puede modificar). Huella digital: ${json.pdf_sha256}`,
       );
       router.refresh();
     } catch (err) {
@@ -116,10 +116,9 @@ export function ReportDetailClient({
     <div className="space-y-6">
       {hasSimulated && (
         <div className="rounded-[var(--radius-lg)] border border-warn/30 bg-warn-soft p-4 text-xs text-warn">
-          <strong>{REPORT_WATERMARK_TEXT}:</strong> el rango seleccionado
-          contiene resultados simulados (`model_name = mock`). El PDF llevará
-          marca de agua en todas las páginas y no puede emitirse como versión
-          final.
+          <strong>{REPORT_WATERMARK_TEXT}:</strong> el tramo elegido incluye
+          datos de prueba. El PDF lleva marca de agua en todas las páginas y no
+          puede emitirse como versión final.
         </div>
       )}
 
@@ -138,7 +137,7 @@ export function ReportDetailClient({
             Versión emitida e inmutable: v{bundle.report.version_number ?? 1}
           </p>
           {pdfSha256 && (
-            <p className="font-mono break-all">SHA-256 del PDF: {pdfSha256}</p>
+            <p className="font-mono break-all">Huella digital del PDF: {pdfSha256}</p>
           )}
         </div>
       )}
@@ -183,8 +182,8 @@ export function ReportDetailClient({
                   hasSimulated
                     ? "No se puede emitir con datos simulados"
                     : hasInternalReview
-                      ? "No se puede emitir con modelos en estado internal_review"
-                      : "Congela la versión final con SHA-256"
+                      ? "No se puede emitir con modelos con licencia en revisión"
+                      : "Congela la versión final con su huella digital"
                 }
                 className="rounded-[var(--radius-md)] bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary-strong disabled:opacity-40"
               >
@@ -292,7 +291,7 @@ export function ReportDetailClient({
 
         <div className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 space-y-2 text-xs">
           <h3 className="text-sm font-semibold text-ink">
-            Anexo SHA-256 ({bundle.original_videos.length} videos ·{" "}
+            Huellas digitales ({bundle.original_videos.length} videos ·{" "}
             {bundle.evidence_frames.length} fotogramas)
           </h3>
           <ul className="space-y-1 font-mono text-[11px] text-ink">

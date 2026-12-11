@@ -12,6 +12,7 @@ const LICENSES: Array<[string, string, string]> = [
   ["Datos de entrenamiento RDD2022", "CC BY-SA 4.0 (pesos en revisión de licencia)", "Arya et al."],
   ["MapLibre GL JS (mapas)", "BSD 3-Clause", "MapLibre contributors"],
   ["Mapa base OpenFreeMap / OpenStreetMap", "ODbL (datos © colaboradores de OpenStreetMap)", "OpenStreetMap contributors"],
+  // lenguaje: técnico (autores de la licencia)
   ["Next.js y React", "MIT", "Vercel, Meta"],
   ["pdf-lib (informes en PDF)", "MIT", "Andrew Dillon"],
 ];

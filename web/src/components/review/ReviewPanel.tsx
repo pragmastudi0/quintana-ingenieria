@@ -200,7 +200,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
           <p className="font-semibold">{`${allPending} detecciones sin revisar pasarán a «No revisado».`}</p>
           <p className="text-xs">
             «No revisado» no es «descartado»: queda registrado con tu nombre y la hora, y esas detecciones no entran en el
-            informe ni en el dataset. La corrida pasa a «Finalizado». Si después querés, todavía podés validarlas de a una.
+            informe ni en el dataset. El procesamiento pasa a «Terminado». Si después querés, todavía podés validarlas de a una.
           </p>
           <div className="flex gap-2">
             <button

@@ -614,7 +614,7 @@ export function VideoOverlayPlayer({
                 <span className="font-medium text-ink">Marcas:</span>
                 {kmMarkers.length === 0 &&
                   milestonePins.length === 0 &&
-                  observations.length === 0 && <span>Sin hitos en la barra</span>}
+                  observations.length === 0 && <span>Sin marcas en la barra</span>}
                 {milestonePins.map((pin) => (
                   <button
                     key={`chip-pin-${pin.slot}`}

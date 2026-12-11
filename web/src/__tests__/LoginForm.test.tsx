@@ -23,7 +23,7 @@ describe("LoginForm", () => {
   it("shows configuration warning when Supabase env is missing", () => {
     render(<LoginForm supabaseConfigured={false} />);
     expect(
-      screen.getByText(/Entorno sin variables de Supabase configuradas/i),
+      screen.getByText(/El sistema todavía no está configurado para ingresar/i),
     ).toBeInTheDocument();
   });
 });

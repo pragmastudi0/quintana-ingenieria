@@ -68,8 +68,8 @@ export function LoginForm({ supabaseConfigured }: LoginFormProps) {
 
       {!supabaseConfigured && (
         <div className="mb-4 rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft p-3 text-xs text-danger">
-          Entorno sin variables de Supabase configuradas. Revisá{" "}
-          <code>.env.local</code> antes de iniciar sesión.
+          El sistema todavía no está configurado para ingresar. Avisale al
+          administrador.
         </div>
       )}
 

@@ -301,9 +301,8 @@ export function BeforeAfterComparator({
             </>
           ) : (
             <p className="rounded-[var(--radius-lg)] border border-dashed border-line-strong bg-surface-muted p-4 text-xs text-ink-muted">
-              El modo deslizador requiere ambos fotogramas disponibles en{" "}
-              <code>survey-frames</code>. Usá «Lado a lado» para ver los
-              metadatos y SHA-256 disponibles.
+              El deslizador necesita las dos imágenes del tramo. Usá «Lado a lado»
+              para ver la que hay y su huella digital.
             </p>
           )}
         </div>

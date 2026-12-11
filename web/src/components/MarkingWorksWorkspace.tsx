@@ -433,9 +433,9 @@ export function MarkingWorksWorkspace({
                         <span className="capitalize text-ink-muted">
                           ({w.direction})
                         </span>
-                        <div className="text-ink">
-                          km {Number(w.km_from).toFixed(3)} → km{" "}
-                          {Number(w.km_to).toFixed(3)}
+                        <div className="num text-ink">
+                          Progresiva (km) {Number(w.km_from).toFixed(3).replace(".", ",")} →{" "}
+                          {Number(w.km_to).toFixed(3).replace(".", ",")}
                         </div>
                       </td>
                       <td className="py-2.5 pr-3">

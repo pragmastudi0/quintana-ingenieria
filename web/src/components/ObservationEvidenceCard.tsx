@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  PRODUCT_LIMITATIONS_TEXT,
   SIMULATED_RESULT_BANNER,
   formatChainageLabel,
 } from "@/lib/domain";
@@ -253,8 +252,6 @@ export function ObservationEvidenceCard({
         </div>
       )}
 
-      <p className="text-[11px] text-ink-muted">{PRODUCT_LIMITATIONS_TEXT}</p>
-
       {/* Bandeja de validación */}
       {!canValidate ? (
         <p className="border-t border-line pt-3 text-xs text-ink-muted">
@@ -266,7 +263,7 @@ export function ObservationEvidenceCard({
         className="space-y-3 border-t border-line pt-3"
       >
         <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-          Validación profesional (append-only)
+          Validación del ingeniero (queda en el historial)
         </p>
 
         <div className="grid grid-cols-3 gap-2">

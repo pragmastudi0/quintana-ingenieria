@@ -778,7 +778,7 @@ export function SurveyUploadWorkspace({
         setGlobalError(`No se pudieron guardar los umbrales: ${error.message}`);
         return;
       }
-      setGpsNotice("Umbrales de desenfoque y exposición guardados para próximas corridas.");
+      setGpsNotice("Umbrales de desenfoque y exposición guardados para los próximos procesamientos.");
       router.refresh();
     } finally {
       setIsSavingGps(false);
@@ -1432,6 +1432,7 @@ export function SurveyUploadWorkspace({
               <p className="font-semibold text-ink">Archivos de video</p>
               {videos.map((v) => (
                 <p key={v.id}>
+                  {/* lenguaje: técnico */}
                   {`Cap. ${v.chapterIndex} · ${v.filename} · SHA-256: ${v.sha256 ?? "pendiente de cálculo"}${
                     v.width && v.height ? ` · ${v.width}×${v.height}` : ""
                   }${v.codec ? ` · códec ${v.codec}` : ""}${

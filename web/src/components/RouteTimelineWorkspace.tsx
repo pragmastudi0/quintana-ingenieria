@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { BeforeAfterComparator } from "@/components/BeforeAfterComparator";
 import {
-  PRODUCT_LIMITATIONS_TEXT,
   SIMULATED_RESULT_BANNER,
   formatPaintMethodLabel,
 } from "@/lib/domain";
@@ -77,14 +76,13 @@ export function RouteTimelineWorkspace({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-[var(--radius-lg)] border border-line bg-surface px-4 py-3 text-xs text-ink">
-        <strong>Límites técnicos:</strong> {PRODUCT_LIMITATIONS_TEXT} El estado
-        de la pintura corresponde siempre a <strong>continuidad visible estimada</strong>
+      <p className="text-xs text-ink-muted">
+        La pintura se mide como <strong>continuidad visible estimada</strong>
         {paintMethodLabels.length > 0
           ? ` (${paintMethodLabels.join(" · ")})`
           : ""}
         .
-      </div>
+      </p>
 
       {hasAnySimulated && (
         <div className="rounded-[var(--radius-lg)] border border-warn/30 bg-warn-soft px-4 py-3 text-xs font-semibold text-warn">
@@ -230,8 +228,8 @@ export function RouteTimelineWorkspace({
               <div className="rounded-[var(--radius-lg)] border border-line bg-surface-muted p-4 text-xs space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-semibold text-ink">
-                    Tramo km {selectedCell.segmentKmStart.toFixed(3)} →{" "}
-                    {selectedCell.segmentKmEnd.toFixed(3)} · Fecha{" "}
+                    Progresiva (km) {selectedCell.segmentKmStart.toFixed(3).replace(".", ",")} →{" "}
+                    {selectedCell.segmentKmEnd.toFixed(3).replace(".", ",")} · Fecha{" "}
                     {selectedCell.surveyDate}
                   </p>
                   {selectedCell.hasSimulated && (
@@ -324,7 +322,7 @@ export function RouteTimelineWorkspace({
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-line text-ink-muted">
                   <tr>
-                    <th className="py-2 pr-3">Tramo (km)</th>
+                    <th className="py-2 pr-3">Progresiva (km)</th>
                     <th className="py-2 pr-3">Nuevas / Persisten / Desap.</th>
                     <th className="py-2 pr-3">Pintura Antes → Después</th>
                     <th className="py-2 pr-3">Variación</th>
