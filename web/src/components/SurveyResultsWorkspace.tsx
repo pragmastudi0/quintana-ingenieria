@@ -392,30 +392,30 @@ export function SurveyResultsWorkspace({
       )}
 
       {show("deterioros") && (
-      <section className="rounded-2xl border border-[#DFDBD2] bg-white p-5 shadow-sm">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               {section === "all" ? (
-                <h1 className="text-lg font-semibold text-[#162328]">
+                <h1 className="text-lg font-semibold text-ink">
                   Resultados y validación · {routeLabel}
                 </h1>
               ) : (
-                <h2 className="text-lg font-semibold text-[#162328]">Deterioros</h2>
+                <h2 className="text-lg font-semibold text-ink">Deterioros</h2>
               )}
               {selectedRun && (
-                <span className="rounded-full bg-[#0F3D4C] px-2.5 py-0.5 text-xs font-medium text-white">
+                <span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-medium text-white">
                   {PROCESSING_STATUS_LABELS[selectedRun.status] ??
                     selectedRun.status}
                 </span>
               )}
               {selectedRun?.is_simulated && (
-                <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+                <span className="rounded-full border border-warn/30 bg-warn-soft px-2.5 py-0.5 text-xs font-medium text-warn">
                   {SIMULATED_RESULT_BANNER}
                 </span>
               )}
             </div>
-            <p className="mt-1 text-xs text-[#526066]">
+            <p className="mt-1 text-xs text-ink-muted">
               Progreso de validación:{" "}
               <strong>
                 {validatedCount} / {runObservations.length}
@@ -433,7 +433,7 @@ export function SurveyResultsWorkspace({
                   setSelectedRunId(e.target.value);
                   setSelectedObsId(null);
                 }}
-                className="rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs"
+                className="rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1.5 text-xs"
               >
                 {runs.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -448,14 +448,14 @@ export function SurveyResultsWorkspace({
             <button
               type="button"
               onClick={handleExportCsv}
-              className="rounded-lg border border-[#C9C4B8] bg-white px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#FAF9F6]"
+              className="rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted"
             >
               Exportar CSV
             </button>
             <button
               type="button"
               onClick={handleExportGeoJson}
-              className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B2E39]"
+              className="rounded-[var(--radius-md)] bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-strong"
             >
               Exportar GeoJSON
             </button>
@@ -464,11 +464,11 @@ export function SurveyResultsWorkspace({
         </div>
 
         {/* Filtros */}
-        <div className="mt-4 grid gap-3 border-t border-[#EAE6DC] pt-4 sm:grid-cols-3">
+        <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-3">
           <div>
             <label
               htmlFor="filter-class"
-              className="block text-[11px] font-medium text-[#526066]"
+              className="block text-[11px] font-medium text-ink-muted"
             >
               Filtrar por clase
             </label>
@@ -476,7 +476,7 @@ export function SurveyResultsWorkspace({
               id="filter-class"
               value={classFilter}
               onChange={(e) => setClassFilter(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1.5 text-xs"
             >
               <option value="all">Todas las clases</option>
               {indicatorClasses.map((ic) => (
@@ -490,7 +490,7 @@ export function SurveyResultsWorkspace({
           <div>
             <label
               htmlFor="filter-status"
-              className="block text-[11px] font-medium text-[#526066]"
+              className="block text-[11px] font-medium text-ink-muted"
             >
               Filtrar por estado
             </label>
@@ -498,7 +498,7 @@ export function SurveyResultsWorkspace({
               id="filter-status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1.5 text-xs"
             >
               <option value="all">Todos los estados</option>
               <option value="detectado_por_ia">Detectado por IA</option>
@@ -512,7 +512,7 @@ export function SurveyResultsWorkspace({
           <div>
             <label
               htmlFor="filter-confidence"
-              className="block text-[11px] font-medium text-[#526066]"
+              className="block text-[11px] font-medium text-ink-muted"
             >
               Confianza mínima: {minConfidence}%
             </label>
@@ -524,7 +524,7 @@ export function SurveyResultsWorkspace({
               step={5}
               value={minConfidence}
               onChange={(e) => setMinConfidence(Number(e.target.value))}
-              className="mt-2 w-full accent-[#0F3D4C]"
+              className="mt-2 w-full accent-primary"
             />
           </div>
         </div>
@@ -585,12 +585,12 @@ export function SurveyResultsWorkspace({
       <div className="grid gap-6 lg:grid-cols-12">
         {show("deterioros") && (
         <div className="space-y-2 lg:col-span-5">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-primary">
             Observaciones ordenadas por progresiva ({filteredObservations.length})
           </p>
 
           {filteredObservations.length === 0 ? (
-            <div className="rounded-xl border border-[#DFDBD2] bg-white p-5 text-xs text-[#526066]">
+            <div className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 text-xs text-ink-muted">
               No hay observaciones para los filtros seleccionados.
             </div>
           ) : (
@@ -602,22 +602,22 @@ export function SurveyResultsWorkspace({
                     <button
                       type="button"
                       onClick={() => setSelectedObsId(obs.id)}
-                      className={`w-full rounded-xl border p-3 text-left text-xs transition ${
+                      className={`w-full rounded-[var(--radius-lg)] border p-3 text-left text-xs transition ${
                         isSelected
-                          ? "border-[#0F3D4C] bg-[#0F3D4C]/5 ring-1 ring-[#0F3D4C]"
-                          : "border-[#DFDBD2] bg-white hover:border-[#0F3D4C]/60"
+                          ? "border-primary bg-primary/5 ring-1 ring-primary"
+                          : "border-line bg-surface hover:border-primary/60"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <strong className="text-[#162328]">
+                        <strong className="text-ink">
                           {obs.effective_class_label}
                         </strong>
-                        <span className="rounded-full bg-[#EFECE4] px-2 py-0.5 text-[11px] font-medium text-[#162328]">
+                        <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-ink">
                           {VALIDATION_STATUS_LABELS[obs.validation_status] ??
                             obs.validation_status}
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] text-[#526066]">
+                      <p className="mt-1 text-[11px] text-ink-muted">
                         {formatChainageLabel(
                           obs.chainage_km,
                           obs.chainage_is_estimated,

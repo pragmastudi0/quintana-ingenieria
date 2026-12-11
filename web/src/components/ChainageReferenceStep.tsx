@@ -249,7 +249,7 @@ function MilestoneCoordPickerMap({
   return (
     <div
       ref={containerRef}
-      className="h-56 w-full rounded-lg border border-[#D8D3C8]"
+      className="h-56 w-full rounded-[var(--radius-md)] border border-line"
       aria-label="Mapa para seleccionar coordenada del mojón"
     />
   );
@@ -458,16 +458,16 @@ export function ChainageReferenceStep({
   }
 
   return (
-    <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
+    <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-primary">
             Paso 2c · Referencia de progresivas (opcional)
           </p>
-          <h3 className="mt-1 text-base font-semibold text-[#162328]">
+          <h3 className="mt-1 text-base font-semibold text-ink">
             Mojones observados en el recorrido
           </h3>
-          <p className="mt-1 text-xs text-[#526066]">
+          <p className="mt-1 text-xs text-ink-muted">
             Opcional: marcá 1 mojón (confianza C, factor 1) o 2 mojones (calcula
             factor <code>f</code> y confianza B entre ambos). Si lo dejás vacío,
             el procesamiento sigue como hasta ahora.
@@ -477,14 +477,14 @@ export function ChainageReferenceStep({
         <button
           type="button"
           onClick={() => setIsOpen((v) => !v)}
-          className="rounded-lg border border-[#C9C4B8] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#EFECE4]"
+          className="rounded-[var(--radius-md)] border border-line-strong bg-surface-muted px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted"
         >
           {isOpen ? "Ocultar referencia" : activeCal ? `Editar mojones (v${activeCal.version})` : "Configurar mojones"}
         </button>
       </div>
 
       {activeCal && !isOpen && (
-        <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-950">
+        <div className="mt-3 rounded-[var(--radius-lg)] border border-ok/30 bg-ok-soft/70 px-4 py-2.5 text-xs text-ok">
           <strong>Calibración activa v{activeCal.version}:</strong>{" "}
           {activeCal.direction} ·{" "}
           {activeCal.calibration_mode === "two_milestones"
@@ -500,7 +500,7 @@ export function ChainageReferenceStep({
       {activeCal?.route_comparison?.exceeds_threshold && (
         <div
           role="alert"
-          className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
+          className="mt-3 rounded-[var(--radius-lg)] border border-warn/30 bg-warn-soft px-4 py-2.5 text-xs text-warn"
         >
           <strong>Diferencia con mojones de ruta:</strong> la diferencia máxima
           observada ({Number(activeCal.route_comparison.max_diff_m ?? 0).toFixed(1)} m)
@@ -511,20 +511,20 @@ export function ChainageReferenceStep({
       )}
 
       {isOpen && (
-        <div className="mt-5 space-y-5 border-t border-[#EAE6DC] pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E2D9] bg-[#FAF9F6] px-4 py-3 text-xs">
+        <div className="mt-5 space-y-5 border-t border-line pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-line bg-surface-muted px-4 py-3 text-xs">
             <div>
-              <span className="font-semibold text-[#162328]">
+              <span className="font-semibold text-ink">
                 Sincronización de horario:
               </span>{" "}
               {videoRecordedAtMs !== null ? (
-                <span className="text-emerald-800">
+                <span className="text-ok">
                   Hora detectada en el video (
                   {new Date(videoRecordedAtMs).toISOString()}). Desfase actual:{" "}
                   {localOffsetSeconds} s.
                 </span>
               ) : (
-                <span className="text-amber-900">
+                <span className="text-warn">
                   El video no tiene hora de grabación embebida: se asume que video y
                   GPX arrancan juntos (confianza C), editable con el desfase manual (
                   {localOffsetSeconds} s).
@@ -532,13 +532,13 @@ export function ChainageReferenceStep({
               )}
             </div>
 
-            <label className="flex items-center gap-2 font-medium text-[#162328]">
+            <label className="flex items-center gap-2 font-medium text-ink">
               <span>Sentido:</span>
               <select
                 aria-label="Sentido de progresivas"
                 value={direction}
                 onChange={(e) => setDirection(e.target.value as ChainageDirection)}
-                className="rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1 text-xs"
+                className="rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1 text-xs"
               >
                 <option value="ascendente">Ascendente (+km)</option>
                 <option value="descendente">Descendente (-km)</option>
@@ -547,8 +547,8 @@ export function ChainageReferenceStep({
           </div>
 
           {videoUrl ? (
-            <div className="space-y-2 rounded-xl border border-[#E3DFD6] bg-[#162328]/5 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#526066]">
+            <div className="space-y-2 rounded-[var(--radius-lg)] border border-line bg-ink/5 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
                 <span>
                   Reproductor para ubicar el cartel ({videoFilename ?? "video"} ·{" "}
                   <strong>{formatMmssSeconds(videoTimeSec)}</strong>)
@@ -565,14 +565,14 @@ export function ChainageReferenceStep({
                 onTimeUpdate={(e) =>
                   setVideoTimeSec(Number(e.currentTarget.currentTime.toFixed(1)))
                 }
-                className="max-h-72 w-full rounded-lg bg-black"
+                className="max-h-72 w-full rounded-[var(--radius-md)] bg-black"
               />
               {snapshotNotice && (
-                <p className="text-[11px] text-amber-800">{snapshotNotice}</p>
+                <p className="text-[11px] text-warn">{snapshotNotice}</p>
               )}
             </div>
           ) : (
-            <div className="rounded-xl border border-dashed border-[#C9C4B8] bg-[#FAF9F6] px-4 py-3 text-xs text-[#526066]">
+            <div className="rounded-[var(--radius-lg)] border border-dashed border-line-strong bg-surface-muted px-4 py-3 text-xs text-ink-muted">
               Subí o seleccioná un video arriba para previsualizar fotogramas con el
               reproductor, o cargá manualmente el instante <code>mm:ss</code> o la
               coordenada del cartel.
@@ -586,13 +586,13 @@ export function ChainageReferenceStep({
                 return (
                   <div
                     key={slot}
-                    className="flex flex-col justify-between rounded-xl border border-dashed border-[#C9C4B8] bg-[#FAF9F6] p-4"
+                    className="flex flex-col justify-between rounded-[var(--radius-lg)] border border-dashed border-line-strong bg-surface-muted p-4"
                   >
                     <div>
-                      <p className="text-sm font-semibold text-[#162328]">
+                      <p className="text-sm font-semibold text-ink">
                         Mojón B (opcional)
                       </p>
-                      <p className="mt-1 text-xs text-[#526066]">
+                      <p className="mt-1 text-xs text-ink-muted">
                         Agregar un segundo mojón calcula el factor de corrección{" "}
                         <code>f</code>, eleva la precisión entre A y B a{" "}
                         <strong>Confianza B</strong> y sugiere un desfase de reloj si
@@ -602,7 +602,7 @@ export function ChainageReferenceStep({
                     <button
                       type="button"
                       onClick={() => setEnableB(true)}
-                      className="mt-4 self-start rounded-lg border border-[#0F3D4C] bg-white px-3 py-1.5 text-xs font-medium text-[#0F3D4C] hover:bg-[#0F3D4C]/5"
+                      className="mt-4 self-start rounded-[var(--radius-md)] border border-primary bg-surface px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/5"
                     >
                       + Agregar mojón B (mejora la precisión)
                     </button>
@@ -617,17 +617,17 @@ export function ChainageReferenceStep({
               return (
                 <div
                   key={slot}
-                  className="space-y-3 rounded-xl border border-[#DFDBD2] bg-[#FAF9F6] p-4"
+                  className="space-y-3 rounded-[var(--radius-lg)] border border-line bg-surface-muted p-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-sm font-semibold text-[#162328]">
+                    <h4 className="text-sm font-semibold text-ink">
                       {labelPrefix} {isB ? "(segundo punto)" : "(referencia principal)"}
                     </h4>
                     {isB && (
                       <button
                         type="button"
                         onClick={() => setEnableB(false)}
-                        className="text-xs text-[#526066] hover:text-red-700"
+                        className="text-xs text-ink-muted hover:text-danger"
                       >
                         Quitar mojón B
                       </button>
@@ -636,7 +636,7 @@ export function ChainageReferenceStep({
 
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <label className="block">
-                      <span className="font-medium text-[#162328]">
+                      <span className="font-medium text-ink">
                         Km del mojón {slot}
                       </span>
                       <input
@@ -647,12 +647,12 @@ export function ChainageReferenceStep({
                         onChange={(e) =>
                           setState((prev) => ({ ...prev, kmInput: e.target.value }))
                         }
-                        className="mt-1 w-full rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs"
+                        className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1.5 text-xs"
                       />
                     </label>
 
                     <label className="block">
-                      <span className="font-medium text-[#162328]">
+                      <span className="font-medium text-ink">
                         Adelante del vehículo (m)
                       </span>
                       <input
@@ -666,17 +666,17 @@ export function ChainageReferenceStep({
                             aheadInput: e.target.value,
                           }))
                         }
-                        className="mt-1 w-full rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs"
+                        className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1.5 text-xs"
                       />
                     </label>
                   </div>
 
-                  <div className="space-y-2 rounded-lg border border-[#E3DFD6] bg-white p-3 text-xs">
+                  <div className="space-y-2 rounded-[var(--radius-md)] border border-line bg-surface p-3 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[#0F3D4C]">
+                      <span className="font-semibold text-primary">
                         Instante en el video (mm:ss)
                       </span>
-                      <span className="text-[11px] text-[#526066]">
+                      <span className="text-[11px] text-ink-muted">
                         Modo activo: {state.method === "video_time" ? "Por instante" : "Por coordenada"}
                       </span>
                     </div>
@@ -693,33 +693,33 @@ export function ChainageReferenceStep({
                             mmssInput: e.target.value,
                           }))
                         }
-                        className="w-32 rounded-lg border border-[#C9C4B8] px-2.5 py-1.5 text-xs"
+                        className="w-32 rounded-[var(--radius-md)] border border-line-strong px-2.5 py-1.5 text-xs"
                       />
                       <button
                         type="button"
                         onClick={() => captureCurrentInstant(slot)}
-                        className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B2E39]"
+                        className="rounded-[var(--radius-md)] bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-strong"
                       >
                         Usar este instante
                       </button>
                     </div>
                     {state.snapshotDataUrl && (
                       <div className="mt-2 space-y-1">
-                        <p className="text-[11px] text-[#526066]">
+                        <p className="text-[11px] text-ink-muted">
                           Confirmá visualmente el cartel en este fotograma:
                         </p>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={state.snapshotDataUrl}
                           alt={`Fotograma de referencia ${labelPrefix}`}
-                          className="max-h-36 rounded border border-[#D8D3C8] object-contain"
+                          className="max-h-36 rounded border border-line object-contain"
                         />
                       </div>
                     )}
                   </div>
 
-                  <details className="rounded-lg border border-[#E3DFD6] bg-white p-3 text-xs">
-                    <summary className="cursor-pointer font-medium text-[#526066] hover:text-[#162328]">
+                  <details className="rounded-[var(--radius-md)] border border-line bg-surface p-3 text-xs">
+                    <summary className="cursor-pointer font-medium text-ink-muted hover:text-ink">
                       Alternativa secundaria: ubicar mojón {slot} por coordenada
                     </summary>
                     <div className="mt-3 space-y-2">
@@ -736,7 +736,7 @@ export function ChainageReferenceStep({
                               latInput: e.target.value,
                             }))
                           }
-                          className="rounded border border-[#C9C4B8] px-2 py-1 text-xs"
+                          className="rounded border border-line-strong px-2 py-1 text-xs"
                         />
                         <input
                           type="text"
@@ -750,7 +750,7 @@ export function ChainageReferenceStep({
                               lonInput: e.target.value,
                             }))
                           }
-                          className="rounded border border-[#C9C4B8] px-2 py-1 text-xs"
+                          className="rounded border border-line-strong px-2 py-1 text-xs"
                         />
                       </div>
                       <button
@@ -759,7 +759,7 @@ export function ChainageReferenceStep({
                           setCoordSlotTarget(slot);
                           setCoordMapOpen(true);
                         }}
-                        className="rounded border border-[#0F3D4C] px-2.5 py-1 text-[11px] font-medium text-[#0F3D4C] hover:bg-[#0F3D4C]/5"
+                        className="rounded border border-primary px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-primary/5"
                       >
                         Elegir con clic en el mapa (Mojón {slot})
                       </button>
@@ -771,7 +771,7 @@ export function ChainageReferenceStep({
           </div>
 
           {coordMapOpen && (
-            <div className="space-y-2 rounded-xl border border-[#DFDBD2] bg-[#FAF9F6] p-3">
+            <div className="space-y-2 rounded-[var(--radius-lg)] border border-line bg-surface-muted p-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span>
                   Hacé clic en el mapa para ubicar <strong>Mojón {coordSlotTarget}</strong>
@@ -779,7 +779,7 @@ export function ChainageReferenceStep({
                 <button
                   type="button"
                   onClick={() => setCoordMapOpen(false)}
-                  className="text-xs font-medium text-[#0F3D4C] hover:underline"
+                  className="text-xs font-medium text-primary hover:underline"
                 >
                   Cerrar mapa
                 </button>
@@ -803,16 +803,16 @@ export function ChainageReferenceStep({
           )}
 
           {preview && (
-            <div className="space-y-2 rounded-xl border border-[#D8D3C8] bg-[#FAF9F6] p-4 text-xs">
+            <div className="space-y-2 rounded-[var(--radius-lg)] border border-line bg-surface-muted p-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold text-[#0F3D4C]">
+                <p className="font-semibold text-primary">
                   Vista previa del cálculo:{" "}
                   {preview.mode === "two_milestones"
                     ? `Factor f = ${preview.correctionFactor.toFixed(4)} · Confianza B entre A y B (C extrapolado)`
                     : "1 mojón (f = 1.0000) · Confianza C"}
                 </p>
                 {preview.dAMeters !== null && (
-                  <span className="text-[#526066]">
+                  <span className="text-ink-muted">
                     d(A) = {preview.dAMeters.toFixed(1)} m
                     {preview.dBMeters !== null
                       ? ` · d(B) = ${preview.dBMeters.toFixed(1)} m`
@@ -822,13 +822,13 @@ export function ChainageReferenceStep({
               </div>
 
               {preview.error && (
-                <p role="alert" className="font-medium text-red-700">
+                <p role="alert" className="font-medium text-danger">
                   {preview.error}
                 </p>
               )}
 
               {preview.warnings.length > 0 && (
-                <ul className="list-disc space-y-1 pl-5 text-amber-900">
+                <ul className="list-disc space-y-1 pl-5 text-warn">
                   {preview.warnings.map((w, i) => (
                     <li key={i}>{w}</li>
                   ))}
@@ -836,7 +836,7 @@ export function ChainageReferenceStep({
               )}
 
               {preview.suggestedOffsetSeconds !== null && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-warn/30 bg-warn-soft px-3 py-2 text-warn">
                   <span>
                     <strong>Sugerencia por mojones:</strong> aplicar un desfase de{" "}
                     <strong>{preview.suggestedOffsetSeconds} s</strong> acerca el
@@ -849,7 +849,7 @@ export function ChainageReferenceStep({
                       setLocalOffsetSeconds(next);
                       onApplySuggestedOffset?.(next);
                     }}
-                    className="rounded-lg border border-amber-700 bg-white px-2.5 py-1 text-xs font-medium text-amber-950 hover:bg-amber-100"
+                    className="rounded-[var(--radius-md)] border border-warn bg-surface px-2.5 py-1 text-xs font-medium text-warn hover:bg-warn-soft"
                   >
                     Aplicar desfase sugerido ({preview.suggestedOffsetSeconds} s)
                   </button>
@@ -859,18 +859,18 @@ export function ChainageReferenceStep({
           )}
 
           {saveError && (
-            <p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">
+            <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-xs text-danger">
               {saveError}
             </p>
           )}
           {saveNotice && (
-            <p className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">
+            <p className="rounded-[var(--radius-md)] bg-ok-soft p-3 text-xs text-ok">
               {saveNotice}
             </p>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[11px] text-[#526066]">
+            <p className="text-[11px] text-ink-muted">
               Si cambiás los mojones después de procesar, se creará una nueva versión
               inmutable y se recalcularán las progresivas sin borrar observaciones.
             </p>
@@ -878,22 +878,22 @@ export function ChainageReferenceStep({
               type="button"
               disabled={isSaving || !hasEnoughA || Boolean(preview?.error)}
               onClick={() => void handleSaveCalibration()}
-              className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-xs font-medium text-white hover:bg-[#0B2E39] disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-[var(--radius-md)] bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isSaving ? "Guardando referencia..." : "Guardar referencia de progresivas"}
             </button>
           </div>
 
           {existingCalibrations.length > 0 && (
-            <div className="border-t border-[#E6E2D9] pt-3 text-xs">
-              <p className="font-semibold text-[#162328]">
+            <div className="border-t border-line pt-3 text-xs">
+              <p className="font-semibold text-ink">
                 Historial de versiones de calibración ({existingCalibrations.length})
               </p>
-              <ul className="mt-2 space-y-1.5 text-[#526066]">
+              <ul className="mt-2 space-y-1.5 text-ink-muted">
                 {existingCalibrations.map((cal) => (
                   <li
                     key={cal.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#FAF9F6] px-3 py-1.5"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded bg-surface-muted px-3 py-1.5"
                   >
                     <span>
                       <strong>v{cal.version}</strong>{" "}

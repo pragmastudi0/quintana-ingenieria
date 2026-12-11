@@ -284,7 +284,7 @@ export function ResultsMap({
 
   if (!hasAnySpatialData) {
     return (
-      <div className="flex h-64 items-center justify-center rounded-2xl border border-dashed border-[#C9C4B8] bg-[#FAF9F6] p-6 text-center text-sm text-[#526066]">
+      <div className="flex h-64 items-center justify-center rounded-[var(--radius-lg)] border border-dashed border-line-strong bg-surface-muted p-6 text-center text-sm text-ink-muted">
         Sin datos GPS en este relevamiento: visualización en modo galería y lista.
       </div>
     );
@@ -295,9 +295,9 @@ export function ResultsMap({
       <div
         ref={containerRef}
         data-testid="results-map-container"
-        className="h-[380px] w-full overflow-hidden rounded-2xl border border-[#DFDBD2] bg-[#EAE6DC]"
+        className="h-[380px] w-full overflow-hidden rounded-[var(--radius-lg)] border border-line bg-line"
       />
-      <div className="flex flex-wrap gap-3 text-[11px] text-[#526066]">
+      <div className="flex flex-wrap gap-3 text-[11px] text-ink-muted">
         {[
           ["fisura_longitudinal", "Fisura longitudinal"],
           ["fisura_transversal", "Fisura transversal"],

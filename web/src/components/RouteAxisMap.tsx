@@ -155,7 +155,7 @@ export function RouteAxisMap({ axisGeoJson, milestones }: RouteAxisMapProps) {
 
   if (!hasAnyGeo) {
     return (
-      <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-[#C9C4B8] bg-[#FAF9F6] p-6 text-center text-sm text-[#526066]">
+      <div className="flex h-64 items-center justify-center rounded-[var(--radius-lg)] border border-dashed border-line-strong bg-surface-muted p-6 text-center text-sm text-ink-muted">
         Todavía no hay eje geográfico ni mojones cargados para esta ruta. Importá
         un archivo GeoJSON, KML o GPX para habilitar la proyección lineal.
       </div>
@@ -165,7 +165,7 @@ export function RouteAxisMap({ axisGeoJson, milestones }: RouteAxisMapProps) {
   return (
     <div
       ref={containerRef}
-      className="h-72 w-full overflow-hidden rounded-xl border border-[#DFDBD2]"
+      className="h-72 w-full overflow-hidden rounded-[var(--radius-lg)] border border-line"
     />
   );
 }

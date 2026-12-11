@@ -177,22 +177,22 @@ export function RouteDetailClient({
   return (
     <div className="space-y-6">
       {errorMsg && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div className="rounded-[var(--radius-lg)] border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
           {errorMsg}
         </div>
       )}
       {statusMsg && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+        <div className="rounded-[var(--radius-lg)] border border-ok/30 bg-ok-soft px-4 py-3 text-sm text-ok">
           {statusMsg}
         </div>
       )}
 
-      <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6 space-y-4">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-[#162328]">
+          <h2 className="text-base font-semibold text-ink">
             Eje geográfico y mapa de calibración
           </h2>
-          <span className="text-xs text-[#526066]">
+          <span className="text-xs text-ink-muted">
             {initialLengthKm !== null
               ? `Longitud del eje: ${initialLengthKm.toFixed(3)} km · Calibración: ${
                   milestones.length >= 2
@@ -209,7 +209,7 @@ export function RouteDetailClient({
           <div>
             <label
               htmlFor="update-axis"
-              className="block text-xs font-medium text-[#39464B]"
+              className="block text-xs font-medium text-ink"
             >
               Importar / reemplazar eje (GeoJSON, KML o GPX)
             </label>
@@ -219,7 +219,7 @@ export function RouteDetailClient({
               disabled={busy}
               accept=".geojson,.json,.kml,.gpx"
               onChange={handleAxisUpload}
-              className="mt-1 block w-full text-sm text-[#39464B] file:mr-4 file:rounded-lg file:border-0 file:bg-[#EEF2F3] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-[#0F3D4C]"
+              className="mt-1 block w-full text-sm text-ink file:mr-4 file:rounded-[var(--radius-md)] file:border-0 file:bg-primary-soft file:px-4 file:py-2 file:text-xs file:font-semibold file:text-primary"
             />
           </div>
 
@@ -227,7 +227,7 @@ export function RouteDetailClient({
             <div className="flex-1">
               <label
                 htmlFor="threshold-edit"
-                className="block text-xs font-medium text-[#39464B]"
+                className="block text-xs font-medium text-ink"
               >
                 Umbral fuera de ruta (m)
               </label>
@@ -238,13 +238,13 @@ export function RouteDetailClient({
                 step="1"
                 value={thresholdM}
                 onChange={(e) => setThresholdM(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+                className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
               />
             </div>
             <button
               type="submit"
               disabled={busy}
-              className="rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm font-medium text-[#162328] hover:bg-[#F1EFE9]"
+              className="rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm font-medium text-ink hover:bg-surface-muted"
             >
               Guardar umbral
             </button>
@@ -252,20 +252,20 @@ export function RouteDetailClient({
         </div>
       </section>
 
-      <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6 space-y-4">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-[#162328]">
+            <h2 className="text-base font-semibold text-ink">
               Mojones calibrados ({milestones.length})
             </h2>
-            <p className="text-xs text-[#526066]">
+            <p className="text-xs text-ink-muted">
               Con al menos dos mojones que encierren un punto, la progresiva se
               calibra con confianza <strong>B</strong> (nunca A). Sin mojones,
               se mide desde el inicio del eje con confianza <strong>C</strong>.
             </p>
           </div>
           <div>
-            <label className="cursor-pointer rounded-lg border border-[#C9C4B8] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]">
+            <label className="cursor-pointer rounded-[var(--radius-md)] border border-line-strong bg-surface-muted px-3 py-2 text-xs font-medium text-ink hover:bg-surface-muted">
               Importar CSV (km,lat,lon,label)
               <input
                 type="file"
@@ -286,7 +286,7 @@ export function RouteDetailClient({
             value={kmInput}
             onChange={(e) => setKmInput(e.target.value)}
             required
-            className="rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+            className="rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
           />
           <input
             type="number"
@@ -295,7 +295,7 @@ export function RouteDetailClient({
             value={latInput}
             onChange={(e) => setLatInput(e.target.value)}
             required
-            className="rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+            className="rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
           />
           <input
             type="number"
@@ -304,19 +304,19 @@ export function RouteDetailClient({
             value={lonInput}
             onChange={(e) => setLonInput(e.target.value)}
             required
-            className="rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+            className="rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
           />
           <input
             type="text"
             placeholder="Etiqueta opcional"
             value={labelInput}
             onChange={(e) => setLabelInput(e.target.value)}
-            className="rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+            className="rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
           />
           <button
             type="submit"
             disabled={busy}
-            className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39] disabled:opacity-50"
+            className="rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-strong disabled:opacity-50"
           >
             Agregar mojón
           </button>
@@ -325,7 +325,7 @@ export function RouteDetailClient({
         {milestones.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#DFDBD2] text-[#526066]">
+              <thead className="border-b border-line text-ink-muted">
                 <tr>
                   <th className="py-2 pr-3">Progresiva (km)</th>
                   <th className="py-2 pr-3">Etiqueta</th>
@@ -334,19 +334,19 @@ export function RouteDetailClient({
                   <th className="py-2 text-right">Acción</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#ECE8DF]">
+              <tbody className="divide-y divide-line">
                 {milestones.map((m) => (
                   <tr key={m.id}>
-                    <td className="py-2 pr-3 font-medium text-[#162328]">
+                    <td className="py-2 pr-3 font-medium text-ink">
                       km {Number(m.km).toFixed(3)}
                     </td>
-                    <td className="py-2 pr-3 text-[#39464B]">
+                    <td className="py-2 pr-3 text-ink">
                       {m.label || "—"}
                     </td>
-                    <td className="py-2 pr-3 font-mono text-[#526066]">
+                    <td className="py-2 pr-3 font-mono text-ink-muted">
                       {Number(m.lat).toFixed(6)}, {Number(m.lon).toFixed(6)}
                     </td>
-                    <td className="py-2 pr-3 font-mono text-[#526066]">
+                    <td className="py-2 pr-3 font-mono text-ink-muted">
                       {m.axis_fraction !== null
                         ? `${(m.axis_fraction * 100).toFixed(2)}%`
                         : "Sin eje"}
@@ -356,7 +356,7 @@ export function RouteDetailClient({
                         type="button"
                         disabled={busy}
                         onClick={() => handleDeleteMilestone(m.id)}
-                        className="text-red-700 hover:underline"
+                        className="text-danger hover:underline"
                       >
                         Quitar
                       </button>

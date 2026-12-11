@@ -132,27 +132,27 @@ export function ReportsListClient({
       {canManage && !isClientReader && (
         <form
           onSubmit={handleCreateDraft}
-          className="space-y-4 rounded-2xl border border-[#DFDBD2] bg-white p-6"
+          className="space-y-4 rounded-[var(--radius-lg)] border border-line bg-surface p-6"
         >
-          <h2 className="text-base font-semibold text-[#162328]">
+          <h2 className="text-base font-semibold text-ink">
             Nuevo borrador de informe defendible
           </h2>
 
           {errorMsg && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">
+            <div className="rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft px-4 py-2 text-sm text-danger">
               {errorMsg}
             </div>
           )}
 
           <div className="grid gap-4 md:grid-cols-3">
             <div>
-              <label className="block text-xs font-medium text-[#39464B]">
+              <label className="block text-xs font-medium text-ink">
                 Vincular trabajo de demarcación (opcional)
               </label>
               <select
                 value={markingWorkId}
                 onChange={(e) => handleSelectWork(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+                className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
               >
                 <option value="">Sin trabajo específico (por ruta y fechas)</option>
                 {markingWorks.map((w) => (
@@ -164,13 +164,13 @@ export function ReportsListClient({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#39464B]">
+              <label className="block text-xs font-medium text-ink">
                 Ruta *
               </label>
               <select
                 value={routeId}
                 onChange={(e) => setRouteId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+                className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
               >
                 {routes.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -180,7 +180,7 @@ export function ReportsListClient({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#39464B]">
+              <label className="block text-xs font-medium text-ink">
                 Sentido *
               </label>
               <select
@@ -188,7 +188,7 @@ export function ReportsListClient({
                 onChange={(e) =>
                   setDirection(e.target.value as "ascendente" | "descendente")
                 }
-                className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+                className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
               >
                 <option value="ascendente">Ascendente</option>
                 <option value="descendente">Descendente</option>
@@ -198,7 +198,7 @@ export function ReportsListClient({
 
           <div className="grid gap-4 md:grid-cols-4">
             <div className="md:col-span-2">
-              <label className="block text-xs font-medium text-[#39464B]">
+              <label className="block text-xs font-medium text-ink">
                 Título del informe *
               </label>
               <input
@@ -207,11 +207,11 @@ export function ReportsListClient({
                 placeholder="Ej: Estado del soporte pavimento – RP 34"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+                className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#39464B]">
+              <label className="block text-xs font-medium text-ink">
                 Fecha desde *
               </label>
               <input
@@ -219,11 +219,11 @@ export function ReportsListClient({
                 required
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+                className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#39464B]">
+              <label className="block text-xs font-medium text-ink">
                 Fecha hasta *
               </label>
               <input
@@ -231,14 +231,14 @@ export function ReportsListClient({
                 required
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+                className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
               />
             </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-[#39464B]">
+              <label className="block text-xs font-medium text-ink">
                 Comitente *
               </label>
               <input
@@ -247,11 +247,11 @@ export function ReportsListClient({
                 placeholder="Ej: Dirección Provincial de Vialidad de Córdoba"
                 value={clientName}
                 onChange={(e) => setClientName(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+                className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#39464B]">
+              <label className="block text-xs font-medium text-ink">
                 Alcance *
               </label>
               <input
@@ -259,7 +259,7 @@ export function ReportsListClient({
                 required
                 value={scopeText}
                 onChange={(e) => setScopeText(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+                className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
               />
             </div>
           </div>
@@ -267,39 +267,39 @@ export function ReportsListClient({
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39] disabled:opacity-50"
+            className="rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-strong disabled:opacity-50"
           >
             {submitting ? "Creando..." : "Crear borrador"}
           </button>
         </form>
       )}
 
-      <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6">
-        <h2 className="text-base font-semibold text-[#162328]">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-6">
+        <h2 className="text-base font-semibold text-ink">
           {isClientReader
             ? `Informes compartidos (${reports.length})`
             : `Informes técnicos (${reports.length})`}
         </h2>
 
         {reports.length === 0 ? (
-          <p className="mt-3 text-sm text-[#526066]">
+          <p className="mt-3 text-sm text-ink-muted">
             {isClientReader
               ? "Todavía no hay informes compartidos con tu usuario."
               : "Todavía no hay informes creados."}
           </p>
         ) : (
-          <div className="mt-4 divide-y divide-[#ECE8DF]">
+          <div className="mt-4 divide-y divide-line">
             {reports.map((rep) => (
               <Link
                 key={rep.id}
                 href={`/informes/${rep.id}`}
-                className="flex flex-wrap items-center justify-between gap-4 py-3 hover:bg-[#FAF9F6] px-2 rounded-lg"
+                className="flex flex-wrap items-center justify-between gap-4 py-3 hover:bg-surface-muted px-2 rounded-[var(--radius-md)]"
               >
                 <div>
-                  <p className="text-sm font-semibold text-[#162328]">
+                  <p className="text-sm font-semibold text-ink">
                     {rep.title}
                   </p>
-                  <p className="text-xs text-[#526066]">
+                  <p className="text-xs text-ink-muted">
                     Comitente: {rep.client_name} ·{" "}
                     {rep.route_label ? `${rep.route_label} · ` : ""}
                     {rep.date_from} → {rep.date_to}
@@ -307,15 +307,15 @@ export function ReportsListClient({
                 </div>
                 <div className="flex items-center gap-2 text-xs">
                   {rep.contains_simulated && (
-                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-medium text-amber-900">
+                    <span className="rounded-full bg-warn-soft px-2.5 py-0.5 font-medium text-warn">
                       Contiene simulados
                     </span>
                   )}
                   <span
                     className={`rounded-full px-2.5 py-0.5 font-semibold ${
                       rep.status === "emitido"
-                        ? "bg-emerald-100 text-emerald-900"
-                        : "bg-slate-200 text-slate-800"
+                        ? "bg-ok-soft text-ok"
+                        : "bg-surface-muted text-ink"
                     }`}
                   >
                     {rep.status === "emitido"

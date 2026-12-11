@@ -1,4 +1,5 @@
-import Link from "next/link";
+import { ButtonLink } from "@/components/ui/Button";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { redirect } from "next/navigation";
 import {
   ReportsListClient,
@@ -61,35 +62,8 @@ export default async function InformesPage() {
   }));
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4]">
-      <header className="border-b border-[#E3DFD6] bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
-              Evidencia técnica ante comitente
-            </p>
-            <h1 className="text-xl font-semibold text-[#162328]">
-              Informes técnicos defendibles
-            </h1>
-          </div>
-          <div className="flex gap-2">
-            <Link
-              href="/verificar"
-              className="rounded-lg border border-[#C9C4B8] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]"
-            >
-              Verificar SHA-256
-            </Link>
-            <Link
-              href="/panel"
-              className="rounded-lg border border-[#C9C4B8] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]"
-            >
-              ← Panel
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-6 py-8">
+    <div className="mx-auto max-w-5xl">
+      <PageHeader title="Informes" subtitle="Informes técnicos para el comitente, con huella digital verificable." actions={<ButtonLink href="/verificar" variant="secondary">Verificar un archivo</ButtonLink>} />
         <ReportsListClient
           orgId={orgId}
           isClientReader={isClientReader}
@@ -98,7 +72,6 @@ export default async function InformesPage() {
           markingWorks={markingWorks ?? []}
           reports={enrichedReports}
         />
-      </main>
     </div>
   );
 }

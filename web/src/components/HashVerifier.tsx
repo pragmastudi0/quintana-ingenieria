@@ -82,12 +82,12 @@ export function HashVerifier() {
   }
 
   return (
-    <div className="space-y-6 rounded-2xl border border-[#DFDBD2] bg-white p-6">
+    <div className="space-y-6 rounded-[var(--radius-lg)] border border-line bg-surface p-6">
       <div>
-        <h2 className="text-base font-semibold text-[#162328]">
+        <h2 className="text-base font-semibold text-ink">
           Verificación criptográfica de archivos (SHA-256)
         </h2>
-        <p className="mt-1 text-xs text-[#526066]">
+        <p className="mt-1 text-xs text-ink-muted">
           El cálculo del hash SHA-256 se realiza localmente en tu navegador sin
           subir el archivo al servidor. La respuesta pública informa únicamente si
           coincide, la fecha registrada y la versión emitida (nunca ubicaciones,
@@ -96,17 +96,17 @@ export function HashVerifier() {
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-[#39464B]">
+        <label className="block text-xs font-medium text-ink">
           1. Seleccionar archivo local (PDF emitido, imagen de evidencia o video original)
         </label>
         <input
           type="file"
           onChange={handleFileSelect}
           disabled={busy}
-          className="mt-1 block w-full text-sm text-[#39464B] file:mr-4 file:rounded-lg file:border-0 file:bg-[#EEF2F3] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-[#0F3D4C]"
+          className="mt-1 block w-full text-sm text-ink file:mr-4 file:rounded-[var(--radius-md)] file:border-0 file:bg-primary-soft file:px-4 file:py-2 file:text-xs file:font-semibold file:text-primary"
         />
         {fileName && (
-          <p className="mt-1 text-xs text-[#526066]">
+          <p className="mt-1 text-xs text-ink-muted">
             Archivo analizado: <strong>{fileName}</strong>
             {progress !== null && progress < 100 && ` · calculando SHA-256… ${progress}%`}
           </p>
@@ -120,7 +120,7 @@ export function HashVerifier() {
         }}
         className="space-y-2"
       >
-        <label className="block text-xs font-medium text-[#39464B]">
+        <label className="block text-xs font-medium text-ink">
           2. O pegar hash SHA-256 (64 caracteres hexadecimales)
         </label>
         <div className="flex flex-wrap gap-2">
@@ -129,12 +129,12 @@ export function HashVerifier() {
             value={hashInput}
             onChange={(e) => setHashInput(e.target.value)}
             placeholder="e3b0c44298fc1c149afbf4c8996fb924..."
-            className="flex-1 rounded-lg border border-[#C9C4B8] px-3 py-2 font-mono text-xs text-[#162328]"
+            className="flex-1 rounded-[var(--radius-md)] border border-line-strong px-3 py-2 font-mono text-xs text-ink"
           />
           <button
             type="submit"
             disabled={busy || !hashInput.trim()}
-            className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-xs font-medium text-white hover:bg-[#0B2E39] disabled:opacity-50"
+            className="rounded-[var(--radius-md)] bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary-strong disabled:opacity-50"
           >
             {busy ? "Verificando..." : "Verificar hash"}
           </button>
@@ -142,17 +142,17 @@ export function HashVerifier() {
       </form>
 
       {errorMsg && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+        <div className="rounded-[var(--radius-lg)] border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger">
           {errorMsg}
         </div>
       )}
 
       {result && (
         <div
-          className={`rounded-xl border px-4 py-4 text-xs space-y-1.5 ${
+          className={`rounded-[var(--radius-lg)] border px-4 py-4 text-xs space-y-1.5 ${
             result.found
-              ? "border-emerald-300 bg-emerald-50 text-emerald-950"
-              : "border-rose-300 bg-rose-50 text-rose-950"
+              ? "border-ok/30 bg-ok-soft text-ok"
+              : "border-danger/30 bg-danger-soft text-danger"
           }`}
         >
           <p className="text-sm font-semibold">

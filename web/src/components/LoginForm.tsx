@@ -51,21 +51,23 @@ export function LoginForm({ supabaseConfigured }: LoginFormProps) {
   }
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-[#D8D4CA] bg-white p-8 shadow-sm">
+    <div className="w-full max-w-md rounded-[var(--radius-lg)] border border-line bg-surface p-6 shadow-sm sm:p-8">
       <div className="mb-6">
-        <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
-          Etapa 1 · Prototipo funcional
-        </p>
-        <h1 className="mt-1 text-2xl font-semibold text-[#162328]">
-          Inspección y Trazabilidad Vial
-        </h1>
-        <p className="mt-1 text-sm text-[#526066]">
-          Ingresá con tu cuenta habilitada para acceder al relevamiento vial.
-        </p>
+        <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] bg-primary text-lg font-bold text-on-primary">
+            Q
+          </span>
+          <p className="leading-tight">
+            <span className="block font-semibold text-ink">Quintana</span>
+            <span className="block text-sm text-ink-muted">Gestión vial</span>
+          </p>
+        </div>
+        <h1 className="mt-6 text-2xl font-semibold text-ink">Ingresar</h1>
+        <p className="mt-1 text-sm text-ink-muted">Con el correo y la contraseña que te dio tu empresa.</p>
       </div>
 
       {!supabaseConfigured && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+        <div className="mb-4 rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft p-3 text-xs text-danger">
           Entorno sin variables de Supabase configuradas. Revisá{" "}
           <code>.env.local</code> antes de iniciar sesión.
         </div>
@@ -75,7 +77,7 @@ export function LoginForm({ supabaseConfigured }: LoginFormProps) {
         <div>
           <label
             htmlFor="email"
-            className="block text-sm font-medium text-[#162328]"
+            className="block text-sm font-medium text-ink"
           >
             Correo electrónico
           </label>
@@ -88,14 +90,14 @@ export function LoginForm({ supabaseConfigured }: LoginFormProps) {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="ingeniero@empresa.com"
-            className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328] outline-none focus:border-[#0F3D4C] focus:ring-2 focus:ring-[#0F3D4C]/20"
+            className="mt-1 min-h-11 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 py-2 text-base sm:text-sm text-ink outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
         </div>
 
         <div>
           <label
             htmlFor="password"
-            className="block text-sm font-medium text-[#162328]"
+            className="block text-sm font-medium text-ink"
           >
             Contraseña
           </label>
@@ -108,12 +110,12 @@ export function LoginForm({ supabaseConfigured }: LoginFormProps) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
-            className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328] outline-none focus:border-[#0F3D4C] focus:ring-2 focus:ring-[#0F3D4C]/20"
+            className="mt-1 min-h-11 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 py-2 text-base sm:text-sm text-ink outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
         </div>
 
         {errorMessage && (
-          <p role="alert" className="text-sm text-red-700">
+          <p role="alert" className="text-sm text-danger">
             {errorMessage}
           </p>
         )}
@@ -121,7 +123,7 @@ export function LoginForm({ supabaseConfigured }: LoginFormProps) {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full rounded-lg bg-[#0F3D4C] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#0B2E39] disabled:cursor-not-allowed disabled:opacity-60"
+          className="min-h-11 w-full rounded-[var(--radius-md)] bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary transition hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSubmitting ? "Ingresando..." : "Iniciar sesión"}
         </button>

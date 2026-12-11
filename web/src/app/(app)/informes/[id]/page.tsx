@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { notFound, redirect } from "next/navigation";
 import { ReportDetailClient } from "@/components/ReportDetailClient";
 import type { ReportEvidenceBundle } from "@/lib/report-pdf";
@@ -51,34 +51,14 @@ export default async function ReportDetailPage({
   const canManage = role === "admin";
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4]">
-      <header className="border-b border-[#E3DFD6] bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
-              Informe técnico · {bundle.route.code}
-            </p>
-            <h1 className="text-xl font-semibold text-[#162328]">
-              {bundle.report.title}
-            </h1>
-          </div>
-          <Link
-            href="/informes"
-            className="rounded-lg border border-[#C9C4B8] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]"
-          >
-            ← Volver a informes
-          </Link>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-6 py-8">
+    <div className="mx-auto max-w-5xl">
+      <PageHeader back={{ href: "/informes", label: "Informes" }} title={bundle.report.title} subtitle={`Informe técnico · ${bundle.route.code}`} />
         <ReportDetailClient
           bundle={bundle}
           isClientReader={isClientReader}
           canManage={canManage}
           pdfSha256={reportMeta?.pdf_sha256 ?? null}
         />
-      </main>
     </div>
   );
 }

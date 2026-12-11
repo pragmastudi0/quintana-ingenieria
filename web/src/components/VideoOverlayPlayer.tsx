@@ -478,20 +478,20 @@ export function VideoOverlayPlayer({
   return (
     <section
       aria-label="Reproductor con superposición de progresiva"
-      className="rounded-2xl border border-[#DFDBD2] bg-white p-5 shadow-sm"
+      className="rounded-[var(--radius-lg)] border border-line bg-surface p-5 shadow-sm"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-primary">
             Reproductor sincronizado · Progresiva estimada y minimapa
           </p>
-          <p className="text-xs text-[#526066]">
+          <p className="text-xs text-ink-muted">
             {isDerivativeVideo
               ? "Reproduciendo copia derivada rotulada 1080p (original inmutable)."
               : "Reproduciendo video del relevamiento."}
           </p>
         </div>
-        <span className="rounded-full border border-[#C9C4B8] bg-[#FAF9F6] px-2.5 py-0.5 text-[11px] font-medium text-[#162328]">
+        <span className="rounded-full border border-line-strong bg-surface-muted px-2.5 py-0.5 text-[11px] font-medium text-ink">
           {formatMmssSeconds(currentTimeSec)} /{" "}
           {effectiveDuration > 0 ? formatMmssSeconds(effectiveDuration) : "—"}
         </span>
@@ -499,7 +499,7 @@ export function VideoOverlayPlayer({
 
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="space-y-3 lg:col-span-8">
-          <div className="relative overflow-hidden rounded-xl bg-black">
+          <div className="relative overflow-hidden rounded-[var(--radius-lg)] bg-black">
             <video
               ref={videoRef}
               src={videoUrl}
@@ -518,7 +518,7 @@ export function VideoOverlayPlayer({
 
             <div
               data-testid="player-hud-overlay"
-              className="pointer-events-none absolute left-3 top-3 max-w-[92%] rounded-lg bg-black/70 px-3 py-2 text-white shadow backdrop-blur-sm"
+              className="pointer-events-none absolute left-3 top-3 max-w-[92%] rounded-[var(--radius-md)] bg-black/70 px-3 py-2 text-white shadow backdrop-blur-sm"
             >
               <p className="text-[11px] font-medium text-slate-200">
                 {routeLabel} · <span className="capitalize">{effectiveDirection}</span>
@@ -539,7 +539,7 @@ export function VideoOverlayPlayer({
 
           {/* Barra de tiempo interactiva con marcas */}
           {effectiveDuration > 0 && (
-            <div className="space-y-2 rounded-xl border border-[#E6E2D9] bg-[#FAF9F6] p-3">
+            <div className="space-y-2 rounded-[var(--radius-lg)] border border-line bg-surface-muted p-3">
               <div className="relative h-6 w-full">
                 <input
                   type="range"
@@ -549,7 +549,7 @@ export function VideoOverlayPlayer({
                   step={0.1}
                   value={Math.min(currentTimeSec, effectiveDuration)}
                   onChange={(e) => seekTo(Number(e.target.value))}
-                  className="h-2 w-full cursor-pointer accent-[#0F3D4C]"
+                  className="h-2 w-full cursor-pointer accent-primary"
                 />
 
                 {kmMarkers.map((m) => (
@@ -562,7 +562,7 @@ export function VideoOverlayPlayer({
                     style={{
                       left: `${Math.min(99, Math.max(1, (m.timeSeconds / effectiveDuration) * 100))}%`,
                     }}
-                    className="absolute top-3.5 -translate-x-1/2 rounded bg-amber-500 px-1 text-[9px] font-bold text-white hover:bg-amber-600"
+                    className="absolute top-3.5 -translate-x-1/2 rounded bg-warn px-1 text-[9px] font-bold text-white hover:bg-warn"
                   >
                     K{m.km}
                   </button>
@@ -603,15 +603,15 @@ export function VideoOverlayPlayer({
                           CLASS_COLORS[obs.effective_class_code] ?? "#475569",
                       }}
                       className={`absolute top-0 h-3 w-3 -translate-x-1/2 rounded-full border border-white ${
-                        isSel ? "ring-2 ring-[#0F3D4C]" : ""
+                        isSel ? "ring-2 ring-primary" : ""
                       }`}
                     />
                   );
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 text-[11px] text-[#526066]">
-                <span className="font-medium text-[#162328]">Marcas:</span>
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 text-[11px] text-ink-muted">
+                <span className="font-medium text-ink">Marcas:</span>
                 {kmMarkers.length === 0 &&
                   milestonePins.length === 0 &&
                   observations.length === 0 && <span>Sin hitos en la barra</span>}
@@ -630,7 +630,7 @@ export function VideoOverlayPlayer({
                     key={`chip-km-${m.km}`}
                     type="button"
                     onClick={() => seekTo(m.timeSeconds)}
-                    className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-950 hover:bg-amber-100"
+                    className="rounded border border-warn/30 bg-warn-soft px-2 py-0.5 text-warn hover:bg-warn-soft"
                   >
                     KM {m.km} ({formatMmssSeconds(m.timeSeconds)})
                   </button>
@@ -646,15 +646,15 @@ export function VideoOverlayPlayer({
               <div
                 ref={minimapContainerRef}
                 aria-label="Minimapa sincronizado con el video"
-                className="h-72 w-full overflow-hidden rounded-xl border border-[#DFDBD2]"
+                className="h-72 w-full overflow-hidden rounded-[var(--radius-lg)] border border-line"
               />
-              <p className="text-[11px] text-[#526066]">
+              <p className="text-[11px] text-ink-muted">
                 El marcador naranja sigue la posición interpolada del video sobre
                 el GPX.
               </p>
             </div>
           ) : (
-            <div className="flex h-72 items-center justify-center rounded-xl border border-dashed border-[#C9C4B8] bg-[#FAF9F6] p-4 text-center text-xs text-[#526066]">
+            <div className="flex h-72 items-center justify-center rounded-[var(--radius-lg)] border border-dashed border-line-strong bg-surface-muted p-4 text-center text-xs text-ink-muted">
               Sin posición GPS disponible para el minimapa.
             </div>
           )}

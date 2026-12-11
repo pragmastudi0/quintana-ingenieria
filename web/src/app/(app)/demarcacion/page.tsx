@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { redirect } from "next/navigation";
 import { MarkingWorksWorkspace } from "@/components/MarkingWorksWorkspace";
 import { getActiveOrgForPage } from "@/lib/active-org-server";
@@ -34,27 +34,8 @@ export default async function DemarcacionPage() {
     .order("warranty_ends_at", { ascending: true });
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4]">
-      <header className="border-b border-[#E3DFD6] bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
-              Trazabilidad de obra y garantías
-            </p>
-            <h1 className="text-xl font-semibold text-[#162328]">
-              Trabajos de demarcación horizontal
-            </h1>
-          </div>
-          <Link
-            href="/panel"
-            className="rounded-lg border border-[#C9C4B8] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]"
-          >
-            ← Volver al panel
-          </Link>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-6 py-8">
+    <div className="mx-auto max-w-5xl">
+      <PageHeader title="Demarcación" subtitle="Trabajos de pintura de la ruta y sus garantías." />
         {orgId ? (
           <MarkingWorksWorkspace
             orgId={orgId}
@@ -62,12 +43,11 @@ export default async function DemarcacionPage() {
             works={(works ?? []) as MarkingWorkStatusRow[]}
           />
         ) : (
-          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <div className="rounded-[var(--radius-md)] border border-warn/30 bg-warn-soft p-4 text-sm text-warn">
             Tu usuario no tiene permisos internos de organización para administrar
             trabajos de demarcación.
           </div>
         )}
-      </main>
     </div>
   );
 }

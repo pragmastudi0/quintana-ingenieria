@@ -1,10 +1,17 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { RouteDetailClient } from "@/components/RouteDetailClient";
 import { type RouteMilestoneItem } from "@/components/RouteAxisMap";
-import { type GeoJsonLineString } from "@/lib/route-import";
+import { RouteDetailClient } from "@/components/RouteDetailClient";
+import { RouteTimelineWorkspace } from "@/components/RouteTimelineWorkspace";
+import { Card, CardTitle } from "@/components/ui/Card";
+import { LinkTabs } from "@/components/ui/LinkTabs";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { formatChainageLabel } from "@/lib/domain";
+import { crackLengthM } from "@/lib/measures";
+import { loadMeasures, type MeasurableObservation } from "@/lib/measures-server";
+import { type GeoJsonLineString } from "@/lib/route-import";
+import { createClient } from "@/lib/supabase/server";
+import type { RouteTimelinePayload } from "@/lib/timeline";
 
 export const dynamic = "force-dynamic";
 
@@ -18,30 +25,67 @@ interface RouteGeometrySummary {
   milestones: RouteMilestoneItem[];
 }
 
+/** Ficha de una ruta: Evolución (línea de tiempo) y Eje y mojones. */
 export default async function RutaDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ tab?: string; sentido?: string }>;
 }) {
   const { id } = await params;
+  const query = (await searchParams) ?? {};
+  const tab = query.tab === "eje" ? "eje" : "evolucion";
+  const direction = query.sentido === "descendente" ? "descendente" : "ascendente";
+
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
 
-  if (!user) {
-    redirect("/login");
-  }
-
-  const { data: summaryRaw } = await supabase.rpc("get_route_geometry_summary", {
-    p_route_id: id,
-  });
-
-  if (!summaryRaw) {
-    notFound();
-  }
-
+  const { data: summaryRaw } = await supabase.rpc("get_route_geometry_summary", { p_route_id: id });
+  if (!summaryRaw) notFound();
   const summary = summaryRaw as RouteGeometrySummary;
+
+  const header = (
+    <>
+      <PageHeader back={{ href: "/rutas", label: "Rutas" }} title={`${summary.code} · ${summary.name}`} />
+      <LinkTabs
+        label="Secciones de la ruta"
+        current={tab}
+        items={[
+          { value: "evolucion", label: "Evolución", href: `/rutas/${id}?tab=evolucion&sentido=${direction}` },
+          { value: "eje", label: "Eje y mojones", href: `/rutas/${id}?tab=eje` },
+        ]}
+      />
+    </>
+  );
+
+  if (tab === "evolucion") {
+    const { data: rawPayload } = await supabase.rpc("get_route_timeline_data", {
+      p_route_id: id,
+      p_direction: direction,
+      p_segment_length_m: 100,
+    });
+    const payload = rawPayload as RouteTimelinePayload | null;
+    if (!payload?.route) notFound();
+
+    // Largo estimado de fisuras validadas (m de fisura cada 100 m), solo con referencia confiable.
+    const cracks = (payload.validated_observations ?? []).filter(
+      (o) => o.frame_id && (o.effective_class_code === "fisura_longitudinal" || o.effective_class_code === "fisura_transversal"),
+    );
+    const crackMeasures = await loadMeasures(supabase, cracks as unknown as MeasurableObservation[]);
+    const measuresById = Object.fromEntries(
+      Object.entries(crackMeasures).map(([oid, m]) => [oid, { largo_m: crackLengthM(m) }]),
+    );
+    return (
+      <div className="mx-auto max-w-6xl">
+        {header}
+        <RouteTimelineWorkspace routeId={id} payload={payload} measuresById={measuresById} />
+      </div>
+    );
+  }
 
   const { data: surveys } = await supabase
     .from("surveys")
@@ -50,85 +94,41 @@ export default async function RutaDetailPage({
     .order("survey_date", { ascending: false });
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4]">
-      <header className="border-b border-[#E3DFD6] bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
-              Ruta {summary.code}
-            </p>
-            <h1 className="text-xl font-semibold text-[#162328]">
-              {summary.name}
-            </h1>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href={`/rutas/${id}/linea-tiempo`}
-              className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B2E39]"
-            >
-              Ver línea de tiempo
-            </Link>
-            <Link
-              href="/rutas"
-              className="rounded-lg border border-[#C9C4B8] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]"
-            >
-              ← Catálogo de rutas
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
-        <RouteDetailClient
-          routeId={id}
-          initialThresholdM={Number(summary.off_route_threshold_m ?? 30)}
-          initialLengthKm={
-            summary.length_km !== null ? Number(summary.length_km) : null
-          }
-          axisGeoJson={summary.axis_geojson}
-          milestones={summary.milestones ?? []}
-        />
-
-        <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[#162328]">
-              Relevamientos en esta ruta ({surveys?.length ?? 0})
-            </h2>
-            <Link
-              href="/relevamientos/nuevo"
-              className="text-xs font-medium text-[#0F3D4C] hover:underline"
-            >
-              + Nuevo relevamiento
-            </Link>
-          </div>
-
-          {!surveys || surveys.length === 0 ? (
-            <p className="mt-3 text-sm text-[#526066]">
-              Sin relevamientos asociados todavía.
-            </p>
-          ) : (
-            <div className="mt-3 space-y-2">
-              {surveys.map((s) => (
+    <div className="mx-auto max-w-6xl space-y-6">
+      {header}
+      <RouteDetailClient
+        routeId={id}
+        initialThresholdM={Number(summary.off_route_threshold_m ?? 30)}
+        initialLengthKm={summary.length_km !== null ? Number(summary.length_km) : null}
+        axisGeoJson={summary.axis_geojson}
+        milestones={summary.milestones ?? []}
+      />
+      <Card>
+        <CardTitle>Relevamientos en esta ruta ({surveys?.length ?? 0})</CardTitle>
+        {!surveys || surveys.length === 0 ? (
+          <p className="mt-3 text-sm text-ink-muted">Todavía no hay relevamientos en esta ruta.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {surveys.map((s) => (
+              <li key={s.id}>
                 <Link
-                  key={s.id}
                   href={`/relevamientos/${s.id}`}
-                  className="flex items-center justify-between rounded-xl border border-[#E6E2D9] bg-[#FAF9F6] px-4 py-3 text-sm hover:border-[#0F3D4C]"
+                  className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-line bg-surface-muted px-4 py-3 text-sm hover:border-primary"
                 >
-                  <span className="font-medium text-[#162328]">
-                    {s.survey_date} · Sentido {s.direction}
+                  <span className="font-medium text-ink">
+                    {s.survey_date} · <span className="capitalize">{s.direction}</span>
                   </span>
-                  <span className="text-xs text-[#526066]">
+                  <span className="num text-xs text-ink-muted">
                     {s.km_from !== null
-                      ? formatChainageLabel(Number(s.km_from), true)
-                      : "Progresiva estimada por eje"}{" "}
-                    · GPS: {s.gps_source}
+                      ? `Progresiva (km) ${formatChainageLabel(Number(s.km_from), true).replace(/^km /, "")}`
+                      : "Progresiva estimada sobre el eje"}
                   </span>
                 </Link>
-              ))}
-            </div>
-          )}
-        </section>
-      </main>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }

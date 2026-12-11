@@ -139,46 +139,46 @@ export function MarkingWorksWorkspace({
         <button
           type="button"
           onClick={() => setFilter("vigentes")}
-          className="rounded-2xl border border-[#DFDBD2] bg-white p-4 text-left hover:border-[#0F3D4C]"
+          className="rounded-[var(--radius-lg)] border border-line bg-surface p-4 text-left hover:border-primary"
         >
-          <p className="text-xs font-medium text-[#526066]">
+          <p className="text-xs font-medium text-ink-muted">
             Garantías vigentes
           </p>
-          <p className="mt-1 text-2xl font-semibold text-[#0F3D4C]">
+          <p className="mt-1 text-2xl font-semibold text-primary">
             {summary.active}
           </p>
         </button>
         <button
           type="button"
           onClick={() => setFilter("por_vencer")}
-          className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left hover:border-amber-400"
+          className="rounded-[var(--radius-lg)] border border-warn/30 bg-warn-soft p-4 text-left hover:border-warn/30"
         >
-          <p className="text-xs font-medium text-amber-900">
+          <p className="text-xs font-medium text-warn">
             Por vencer (≤ {expiringDays} días)
           </p>
-          <p className="mt-1 text-2xl font-semibold text-amber-900">
+          <p className="mt-1 text-2xl font-semibold text-warn">
             {summary.expiringSoon}
           </p>
         </button>
         <button
           type="button"
           onClick={() => setFilter("sin_relevamiento_posterior")}
-          className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-left hover:border-rose-400"
+          className="rounded-[var(--radius-lg)] border border-danger/30 bg-danger-soft p-4 text-left hover:border-danger/30"
         >
-          <p className="text-xs font-medium text-rose-900">
+          <p className="text-xs font-medium text-danger">
             Sin relevamiento posterior
           </p>
-          <p className="mt-1 text-2xl font-semibold text-rose-900">
+          <p className="mt-1 text-2xl font-semibold text-danger">
             {summary.withoutSurvey}
           </p>
         </button>
         <button
           type="button"
           onClick={() => setFilter("vencidas")}
-          className="rounded-2xl border border-[#DFDBD2] bg-white p-4 text-left hover:border-[#0F3D4C]"
+          className="rounded-[var(--radius-lg)] border border-line bg-surface p-4 text-left hover:border-primary"
         >
-          <p className="text-xs font-medium text-[#526066]">Vencidas</p>
-          <p className="mt-1 text-2xl font-semibold text-[#526066]">
+          <p className="text-xs font-medium text-ink-muted">Vencidas</p>
+          <p className="mt-1 text-2xl font-semibold text-ink-muted">
             {summary.expired}
           </p>
         </button>
@@ -186,32 +186,32 @@ export function MarkingWorksWorkspace({
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-4 rounded-2xl border border-[#DFDBD2] bg-white p-6"
+        className="space-y-4 rounded-[var(--radius-lg)] border border-line bg-surface p-6"
       >
-        <h2 className="text-base font-semibold text-[#162328]">
+        <h2 className="text-base font-semibold text-ink">
           Registrar trabajo de demarcación
         </h2>
 
         {errorMsg && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">
+          <div className="rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft px-4 py-2 text-sm text-danger">
             {errorMsg}
           </div>
         )}
         {okMsg && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900">
+          <div className="rounded-[var(--radius-md)] border border-ok/30 bg-ok-soft px-4 py-2 text-sm text-ok">
             {okMsg}
           </div>
         )}
 
         <div className="grid gap-4 md:grid-cols-4">
           <div>
-            <label className="block text-xs font-medium text-[#39464B]">
+            <label className="block text-xs font-medium text-ink">
               Ruta *
             </label>
             <select
               value={routeId}
               onChange={(e) => setRouteId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             >
               {routes.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -221,7 +221,7 @@ export function MarkingWorksWorkspace({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#39464B]">
+            <label className="block text-xs font-medium text-ink">
               Sentido *
             </label>
             <select
@@ -229,14 +229,14 @@ export function MarkingWorksWorkspace({
               onChange={(e) =>
                 setDirection(e.target.value as "ascendente" | "descendente")
               }
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             >
               <option value="ascendente">Ascendente</option>
               <option value="descendente">Descendente</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#39464B]">
+            <label className="block text-xs font-medium text-ink">
               Progresiva inicial (km) *
             </label>
             <input
@@ -245,11 +245,11 @@ export function MarkingWorksWorkspace({
               required
               value={kmFrom}
               onChange={(e) => setKmFrom(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#39464B]">
+            <label className="block text-xs font-medium text-ink">
               Progresiva final (km) *
             </label>
             <input
@@ -258,14 +258,14 @@ export function MarkingWorksWorkspace({
               required
               value={kmTo}
               onChange={(e) => setKmTo(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             />
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-4">
           <div>
-            <label className="block text-xs font-medium text-[#39464B]">
+            <label className="block text-xs font-medium text-ink">
               Tipo de marca *
             </label>
             <select
@@ -273,7 +273,7 @@ export function MarkingWorksWorkspace({
               onChange={(e) =>
                 setMarkingType(e.target.value as "borde" | "eje" | "otras")
               }
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             >
               <option value="borde">Línea de borde</option>
               <option value="eje">Línea de eje</option>
@@ -281,7 +281,7 @@ export function MarkingWorksWorkspace({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#39464B]">
+            <label className="block text-xs font-medium text-ink">
               Material *
             </label>
             <input
@@ -290,11 +290,11 @@ export function MarkingWorksWorkspace({
               placeholder="Ej: Termoplástico en caliente"
               value={material}
               onChange={(e) => setMaterial(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#39464B]">
+            <label className="block text-xs font-medium text-ink">
               Fecha ejecución *
             </label>
             <input
@@ -302,11 +302,11 @@ export function MarkingWorksWorkspace({
               required
               value={executedAt}
               onChange={(e) => setExecutedAt(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#39464B]">
+            <label className="block text-xs font-medium text-ink">
               Fin de garantía *
             </label>
             <input
@@ -314,14 +314,14 @@ export function MarkingWorksWorkspace({
               required
               value={warrantyEndsAt}
               onChange={(e) => setWarrantyEndsAt(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             />
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label className="block text-xs font-medium text-[#39464B]">
+            <label className="block text-xs font-medium text-ink">
               Responsable técnico *
             </label>
             <input
@@ -330,11 +330,11 @@ export function MarkingWorksWorkspace({
               placeholder="Ej: Ing. Responsable"
               value={responsible}
               onChange={(e) => setResponsible(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#39464B]">
+            <label className="block text-xs font-medium text-ink">
               Observaciones (opcional)
             </label>
             <input
@@ -342,7 +342,7 @@ export function MarkingWorksWorkspace({
               placeholder="Lote, frente de trabajo, condiciones"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             />
           </div>
         </div>
@@ -350,13 +350,13 @@ export function MarkingWorksWorkspace({
         <button
           type="submit"
           disabled={submitting}
-          className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39] disabled:opacity-50"
+          className="rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-strong disabled:opacity-50"
         >
           {submitting ? "Registrando..." : "Registrar trabajo de demarcación"}
         </button>
       </form>
 
-      <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6 space-y-4">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2">
             {(
@@ -372,10 +372,10 @@ export function MarkingWorksWorkspace({
                 key={key}
                 type="button"
                 onClick={() => setFilter(key)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                className={`rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium ${
                   filter === key
-                    ? "bg-[#0F3D4C] text-white"
-                    : "border border-[#C9C4B8] text-[#162328] hover:bg-[#F1EFE9]"
+                    ? "bg-primary text-white"
+                    : "border border-line-strong text-ink hover:bg-surface-muted"
                 }`}
               >
                 {label}
@@ -383,7 +383,7 @@ export function MarkingWorksWorkspace({
             ))}
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-[#39464B]">
+          <label className="flex items-center gap-2 text-xs text-ink">
             Umbral por vencer (días):
             <input
               type="number"
@@ -393,19 +393,19 @@ export function MarkingWorksWorkspace({
               onChange={(e) =>
                 setExpiringDays(Math.max(1, Number(e.target.value) || 90))
               }
-              className="w-20 rounded-lg border border-[#C9C4B8] px-2 py-1 text-xs"
+              className="w-20 rounded-[var(--radius-md)] border border-line-strong px-2 py-1 text-xs"
             />
           </label>
         </div>
 
         {filteredWorks.length === 0 ? (
-          <p className="text-sm text-[#526066]">
+          <p className="text-sm text-ink-muted">
             No hay trabajos de demarcación para este filtro.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#DFDBD2] text-[#526066]">
+              <thead className="border-b border-line text-ink-muted">
                 <tr>
                   <th className="py-2 pr-3">Ruta y tramo</th>
                   <th className="py-2 pr-3">Marca / Material</th>
@@ -415,7 +415,7 @@ export function MarkingWorksWorkspace({
                   <th className="py-2 text-right">Relevamientos</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#ECE8DF]">
+              <tbody className="divide-y divide-line">
                 {filteredWorks.map((w) => {
                   const st = classifyWarrantyStatus(
                     w.days_remaining,
@@ -426,35 +426,35 @@ export function MarkingWorksWorkspace({
                       <td className="py-2.5 pr-3">
                         <Link
                           href={`/rutas/${w.route_id}`}
-                          className="font-semibold text-[#0F3D4C] hover:underline"
+                          className="font-semibold text-primary hover:underline"
                         >
                           {w.route_code}
                         </Link>{" "}
-                        <span className="capitalize text-[#526066]">
+                        <span className="capitalize text-ink-muted">
                           ({w.direction})
                         </span>
-                        <div className="text-[#39464B]">
+                        <div className="text-ink">
                           km {Number(w.km_from).toFixed(3)} → km{" "}
                           {Number(w.km_to).toFixed(3)}
                         </div>
                       </td>
                       <td className="py-2.5 pr-3">
-                        <div className="font-medium text-[#162328]">
+                        <div className="font-medium text-ink">
                           {MARKING_TYPE_LABELS[w.marking_type] ?? w.marking_type}
                         </div>
-                        <div className="text-[#526066]">{w.material}</div>
+                        <div className="text-ink-muted">{w.material}</div>
                       </td>
-                      <td className="py-2.5 pr-3 font-mono text-[#39464B]">
+                      <td className="py-2.5 pr-3 font-mono text-ink">
                         {w.executed_at} → {w.warranty_ends_at}
                       </td>
                       <td className="py-2.5 pr-3">
                         <span
                           className={`inline-block rounded-full px-2.5 py-0.5 font-medium ${
                             st === "vencida"
-                              ? "bg-slate-200 text-slate-700"
+                              ? "bg-surface-muted text-ink"
                               : st === "por_vencer"
-                                ? "bg-amber-100 text-amber-900"
-                                : "bg-emerald-100 text-emerald-900"
+                                ? "bg-warn-soft text-warn"
+                                : "bg-ok-soft text-ok"
                           }`}
                         >
                           {st === "vencida"
@@ -464,15 +464,15 @@ export function MarkingWorksWorkspace({
                               : `Vigente (${w.days_remaining} d)`}
                         </span>
                       </td>
-                      <td className="py-2.5 pr-3 text-[#39464B]">
+                      <td className="py-2.5 pr-3 text-ink">
                         {w.responsible}
                       </td>
                       <td className="py-2.5 text-right">
-                        <span className="font-semibold text-[#162328]">
+                        <span className="font-semibold text-ink">
                           {w.post_execution_surveys_count}
                         </span>{" "}
                         {w.post_execution_surveys_count === 0 && (
-                          <span className="ml-1 rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-medium text-rose-800">
+                          <span className="ml-1 rounded bg-danger-soft px-1.5 py-0.5 text-[11px] font-medium text-danger">
                             Sin control
                           </span>
                         )}
