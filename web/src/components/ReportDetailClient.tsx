@@ -13,6 +13,8 @@ interface ReportDetailClientProps {
   isClientReader: boolean;
   /** Auditoría A-03: solo el admin de la organización edita, emite y comparte. */
   canManage: boolean;
+  /** Rediseño UX §7.4: editar el borrador (admin e ingeniero). Por defecto, igual que canManage. */
+  canEditDraft?: boolean;
   pdfSha256: string | null;
 }
 
@@ -20,6 +22,7 @@ export function ReportDetailClient({
   bundle,
   isClientReader,
   canManage,
+  canEditDraft = canManage,
   pdfSha256,
 }: ReportDetailClientProps) {
   const router = useRouter();
@@ -38,7 +41,7 @@ export function ReportDetailClient({
 
   async function handleSaveDraft(e: React.FormEvent) {
     e.preventDefault();
-    if (isEmitted || isClientReader || !canManage) return;
+    if (isEmitted || isClientReader || !canEditDraft) return;
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -193,7 +196,7 @@ export function ReportDetailClient({
           </div>
         </div>
 
-        {canManage && !isEmitted && (
+        {canEditDraft && !isEmitted && (
           <form onSubmit={handleSaveDraft} className="space-y-3 border-t border-line pt-4">
             <div className="grid gap-3 md:grid-cols-2">
               <div>

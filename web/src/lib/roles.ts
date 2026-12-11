@@ -9,6 +9,11 @@ export const canOperate = (role: string | null | undefined) =>
 export const canValidate = (role: string | null | undefined) =>
   role === "admin" || role === "validator";
 export const canManageCatalogAndReports = (role: string | null | undefined) => role === "admin";
+/** Rediseño UX §7.4: admin e ingeniero crean y editan borradores de informe. */
+export const canEditReportDrafts = (role: string | null | undefined) =>
+  role === "admin" || role === "validator";
+/** Emitir y compartir informes: solo admin. */
+export const canEmitReports = (role: string | null | undefined) => role === "admin";
 
 interface MembershipQueryClient {
   from: (table: "organization_members") => {

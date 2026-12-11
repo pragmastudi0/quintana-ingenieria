@@ -4,6 +4,7 @@ import {
   type ReportEvidenceBundle,
 } from "@/lib/report-pdf";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { canEmitReports } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -155,14 +156,15 @@ export async function POST(
 
   const bundle = bundleRaw as ReportEvidenceBundle;
 
-  // Auditoría A-03: emitir es exclusivo del admin de la organización del informe.
+  // Auditoría A-03 y rediseño §7.4: el ingeniero edita borradores, pero emitir sigue
+  // siendo exclusivo del admin de la organización del informe (misma regla que la base).
   const { data: membership } = await supabase
     .from("organization_members")
     .select("role")
     .eq("org_id", bundle.report.org_id)
     .eq("user_id", user.id)
     .maybeSingle();
-  if ((membership as { role?: string } | null)?.role !== "admin") {
+  if (!canEmitReports((membership as { role?: string } | null)?.role)) {
     return NextResponse.json(
       { error: "Solo un administrador de la organización puede emitir informes." },
       { status: 403 },

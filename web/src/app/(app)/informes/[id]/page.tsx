@@ -1,3 +1,4 @@
+import { canEditReportDrafts } from "@/lib/roles";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { notFound, redirect } from "next/navigation";
 import { ReportDetailClient } from "@/components/ReportDetailClient";
@@ -57,6 +58,7 @@ export default async function ReportDetailPage({
           bundle={bundle}
           isClientReader={isClientReader}
           canManage={canManage}
+          canEditDraft={canEditReportDrafts(role)}
           pdfSha256={reportMeta?.pdf_sha256 ?? null}
         />
     </div>

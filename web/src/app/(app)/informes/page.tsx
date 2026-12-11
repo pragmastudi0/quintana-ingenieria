@@ -1,3 +1,4 @@
+import { canEditReportDrafts } from "@/lib/roles";
 import { ButtonLink } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { redirect } from "next/navigation";
@@ -68,6 +69,7 @@ export default async function InformesPage() {
           orgId={orgId}
           isClientReader={isClientReader}
           canManage={canManage}
+          canCreateDraft={canEditReportDrafts(activeMembership?.role)}
           routes={routes ?? []}
           markingWorks={markingWorks ?? []}
           reports={enrichedReports}

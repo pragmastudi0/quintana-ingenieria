@@ -89,7 +89,8 @@ select lives_ok($$select public.start_survey_processing('a1400000-0000-4000-8000
 -- ---------------------------------------------------------------- validator
 select set_config('request.jwt.claim.sub', 'a1400000-0000-4000-8000-000000000002', true);
 select lives_ok($$select public.validate_observation('a1400000-0000-4000-8000-0000000ba001'::uuid, 'confirmado')$$, 'validator: valida');
-select throws_ok($$insert into public.reports (org_id, route_id, direction, date_from, date_to, title, client_name, scope_text) values ('a1400000-0000-4000-8000-0000000000a1', 'a1400000-0000-4000-8000-00000000a0a1', 'ascendente', '2026-01-01', '2026-02-01', 'x', 'c', 'a')$$, '42501', null, 'A-03 validator: no crea borradores (solo admin)');
+-- Requisito cambiado (rediseño UX §7.4): el ingeniero crea borradores; emitir y compartir siguen solo admin.
+select lives_ok($$insert into public.reports (org_id, route_id, direction, date_from, date_to, title, client_name, scope_text) values ('a1400000-0000-4000-8000-0000000000a1', 'a1400000-0000-4000-8000-00000000a0a1', 'ascendente', '2026-01-01', '2026-02-01', 'x', 'c', 'a')$$, '§7.4 validator: crea borradores');
 select throws_ok($$select public.set_run_license_status('a1400000-0000-4000-8000-00000009a001'::uuid, 'verified', 'Motivo de prueba: dictamen legal')$$, 'P0001', null, 'A-03 validator: no aprueba licencias');
 
 -- ---------------------------------------------------------------- admin

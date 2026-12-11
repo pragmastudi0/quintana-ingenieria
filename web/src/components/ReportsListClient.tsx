@@ -43,8 +43,10 @@ interface MarkingWorkOption {
 interface ReportsListClientProps {
   orgId: string;
   isClientReader: boolean;
-  /** Auditoría A-03: solo el admin crea borradores de informe. */
+  /** Auditoría A-03: emitir y compartir (solo admin). */
   canManage: boolean;
+  /** Rediseño UX §7.4: admin e ingeniero crean borradores. Por defecto, igual que canManage. */
+  canCreateDraft?: boolean;
   routes: RouteOption[];
   markingWorks: MarkingWorkOption[];
   reports: ReportSummaryRow[];
@@ -54,6 +56,7 @@ export function ReportsListClient({
   orgId,
   isClientReader,
   canManage,
+  canCreateDraft = canManage,
   routes,
   markingWorks,
   reports,
@@ -129,7 +132,7 @@ export function ReportsListClient({
 
   return (
     <div className="space-y-6">
-      {canManage && !isClientReader && (
+      {canCreateDraft && !isClientReader && (
         <form
           onSubmit={handleCreateDraft}
           className="space-y-4 rounded-[var(--radius-lg)] border border-line bg-surface p-6"
