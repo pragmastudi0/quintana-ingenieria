@@ -138,7 +138,7 @@ function baseBundle(containsSimulated: boolean): ReportEvidenceBundle {
 }
 
 describe("buildDefensibleReportPdf", () => {
-  it("genera PDF válido con marca de agua cuando contiene datos simulados y sin claims prohibidos", async () => {
+  it("genera PDF válido con marca de agua y descargo cuando contiene datos simulados", async () => {
     const { pdfBytes, sha256 } = await buildDefensibleReportPdf(baseBundle(true));
     const header = Buffer.from(pdfBytes).subarray(0, 5).toString("latin1");
     const text = extractPdfContentText(pdfBytes);

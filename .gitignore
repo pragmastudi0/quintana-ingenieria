@@ -25,10 +25,11 @@ worker/.cache/
 supabase/.temp/
 supabase/.branches/
 
-# Modelos ONNX / pesos y datasets pesados (nunca subir a git)
-models/*.onnx
-models/*.pth
-models/*.pt
+# Modelos ONNX / pesos, exportaciones y datasets pesados (nunca subir a git).
+# Solo se versionan .gitkeep y las plantillas *.example.json de metadata.
+models/**
+!models/.gitkeep
+!models/*.example.json
 data/rdd2022/
 
 # OS

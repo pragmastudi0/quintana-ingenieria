@@ -131,7 +131,7 @@ describe("SurveyUploadWorkspace file selection regression", () => {
     expect(screen.getByText("IMG_0001.MOV")).toBeInTheDocument();
   });
 
-  it("encola el modelo real por defecto al hacer clic en Iniciar procesamiento", async () => {
+  it("encola el modelo real por defecto al hacer clic en Procesar (paso 4)", async () => {
     mockRpc.mockResolvedValue({ data: [], error: null });
 
     render(
@@ -154,11 +154,12 @@ describe("SurveyUploadWorkspace file selection regression", () => {
           },
         ]}
         initialRuns={[]}
+        initialStep={4}
       />,
     );
 
     const startBtn = screen.getByRole("button", {
-      name: /Iniciar procesamiento/i,
+      name: "Procesar",
     });
     fireEvent.click(startBtn);
 

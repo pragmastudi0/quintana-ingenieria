@@ -110,14 +110,14 @@ export function RoutesCatalogClient({ orgId, routes }: RoutesCatalogClientProps)
     <div className="space-y-6">
       <form
         onSubmit={handleCreateRoute}
-        className="space-y-4 rounded-2xl border border-[#DFDBD2] bg-white p-6"
+        className="space-y-4 rounded-[var(--radius-lg)] border border-line bg-surface p-6"
       >
-        <h2 className="text-base font-semibold text-[#162328]">
+        <h2 className="text-base font-semibold text-ink">
           Alta de ruta y eje geográfico
         </h2>
 
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <div className="rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
             {error}
           </div>
         )}
@@ -126,7 +126,7 @@ export function RoutesCatalogClient({ orgId, routes }: RoutesCatalogClientProps)
           <div>
             <label
               htmlFor="route-code"
-              className="block text-xs font-medium text-[#39464B]"
+              className="block text-xs font-medium text-ink"
             >
               Código de ruta *
             </label>
@@ -137,13 +137,13 @@ export function RoutesCatalogClient({ orgId, routes }: RoutesCatalogClientProps)
               placeholder="Ej: RP 34"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             />
           </div>
           <div>
             <label
               htmlFor="route-name"
-              className="block text-xs font-medium text-[#39464B]"
+              className="block text-xs font-medium text-ink"
             >
               Nombre / Descripción *
             </label>
@@ -154,13 +154,13 @@ export function RoutesCatalogClient({ orgId, routes }: RoutesCatalogClientProps)
               placeholder="Ej: Ruta Provincial 34 – Tramo Altas Cumbres"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             />
           </div>
           <div>
             <label
               htmlFor="route-threshold"
-              className="block text-xs font-medium text-[#39464B]"
+              className="block text-xs font-medium text-ink"
             >
               Umbral fuera de ruta (m)
             </label>
@@ -171,7 +171,7 @@ export function RoutesCatalogClient({ orgId, routes }: RoutesCatalogClientProps)
               step="1"
               value={thresholdM}
               onChange={(e) => setThresholdM(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-sm text-[#162328]"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-sm text-ink"
             />
           </div>
         </div>
@@ -179,7 +179,7 @@ export function RoutesCatalogClient({ orgId, routes }: RoutesCatalogClientProps)
         <div>
           <label
             htmlFor="axis-file"
-            className="block text-xs font-medium text-[#39464B]"
+            className="block text-xs font-medium text-ink"
           >
             Eje de ruta opcional (GeoJSON, KML o GPX)
           </label>
@@ -188,10 +188,10 @@ export function RoutesCatalogClient({ orgId, routes }: RoutesCatalogClientProps)
             type="file"
             accept=".geojson,.json,.kml,.gpx"
             onChange={handleAxisFileChange}
-            className="mt-1 block w-full text-sm text-[#39464B] file:mr-4 file:rounded-lg file:border-0 file:bg-[#EEF2F3] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-[#0F3D4C]"
+            className="mt-1 block w-full text-sm text-ink file:mr-4 file:rounded-[var(--radius-md)] file:border-0 file:bg-primary-soft file:px-4 file:py-2 file:text-xs file:font-semibold file:text-primary"
           />
           {axisFileName && (
-            <p className="mt-1 text-xs text-emerald-700">
+            <p className="mt-1 text-xs text-ok">
               Eje listo para importar: {axisFileName}
             </p>
           )}
@@ -200,33 +200,33 @@ export function RoutesCatalogClient({ orgId, routes }: RoutesCatalogClientProps)
         <button
           type="submit"
           disabled={submitting}
-          className="rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39] disabled:opacity-50"
+          className="rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-strong disabled:opacity-50"
         >
           {submitting ? "Guardando ruta..." : "Crear ruta"}
         </button>
       </form>
 
-      <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6">
-        <h2 className="text-base font-semibold text-[#162328]">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-6">
+        <h2 className="text-base font-semibold text-ink">
           Catálogo de rutas ({routes.length})
         </h2>
 
         {routes.length === 0 ? (
-          <p className="mt-3 text-sm text-[#526066]">
+          <p className="mt-3 text-sm text-ink-muted">
             Todavía no hay rutas registradas en la organización.
           </p>
         ) : (
-          <div className="mt-4 divide-y divide-[#ECE8DF]">
+          <div className="mt-4 divide-y divide-line">
             {routes.map((r) => (
               <div
                 key={r.id}
                 className="flex flex-wrap items-center justify-between gap-4 py-3"
               >
                 <div>
-                  <p className="text-sm font-semibold text-[#162328]">
+                  <p className="text-sm font-semibold text-ink">
                     {r.code} · {r.name}
                   </p>
-                  <p className="mt-0.5 text-xs text-[#526066]">
+                  <p className="mt-0.5 text-xs text-ink-muted">
                     Eje: {r.has_axis ? "Cargado" : "Sin eje"} · Mojones:{" "}
                     {r.milestones_count} · Umbral fuera de ruta:{" "}
                     {r.off_route_threshold_m} m · Relevamientos: {r.surveys_count}
@@ -234,16 +234,16 @@ export function RoutesCatalogClient({ orgId, routes }: RoutesCatalogClientProps)
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Link
-                    href={`/rutas/${r.id}`}
-                    className="rounded-lg border border-[#C9C4B8] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]"
+                    href={`/rutas/${r.id}?tab=eje`}
+                    className="rounded-[var(--radius-md)] border border-line-strong px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted"
                   >
                     Eje y mojones
                   </Link>
                   <Link
-                    href={`/rutas/${r.id}/linea-tiempo`}
-                    className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B2E39]"
+                    href={`/rutas/${r.id}?tab=evolucion`}
+                    className="rounded-[var(--radius-md)] bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-strong"
                   >
-                    Línea de tiempo
+                    Evolución
                   </Link>
                 </div>
               </div>

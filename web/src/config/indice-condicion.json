@@ -1,0 +1,16 @@
+{
+  "_nota": "Índice de condición por tramo (0–100, 100 = sin deterioros). Cada observación validada (confirmada o corregida) descuenta: peso_clase × peso_severidad × factor_extension, con factor_extension = min(tope_factor_extension, 1 + extension_m / metros_por_punto_extension) y extension_m = largo del deterioro a lo largo de la ruta (mínimo 1 m). Rechazadas, «No revisado» y pendientes no cuentan. Sin severidad asignada cuenta como baja y el tramo se marca «parcial».",
+  "peso_clase": {
+    "bache": 10,
+    "piel_de_cocodrilo": 8,
+    "fisura_transversal": 4,
+    "fisura_longitudinal": 3,
+    "parche": 2,
+    "demarcacion_desgaste": 0
+  },
+  "peso_severidad": { "baja": 1, "media": 2, "alta": 3, "sin_asignar": 1 },
+  "metros_por_punto_extension": 10,
+  "tope_factor_extension": 3,
+  "extension_minima_m": 1,
+  "categorias": { "bueno_desde": 70, "regular_desde": 40 }
+}

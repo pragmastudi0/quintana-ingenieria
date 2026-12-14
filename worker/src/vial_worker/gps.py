@@ -12,6 +12,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
+# --- Márgenes y tolerancias únicos (auditoría B-07). Deben coincidir con web/src/lib/chainage.ts;
+# los casos de testdata/chainage_parity.json se prueban en los dos lenguajes.
+# Margen admitido antes del primer y después del último punto del GPS.
+GPS_EDGE_MARGIN_SECONDS = 1.0
+# Desplazamiento mínimo respecto del último punto aceptado para acumular distancia (auditoría
+# M-08). Por debajo se considera ruido del receptor con el vehículo detenido o casi detenido.
+GPS_JITTER_THRESHOLD_M = 10.0
+
 
 @dataclass(frozen=True)
 class GpsPoint:
@@ -110,6 +118,9 @@ def _derive_kinematics(points: list[GpsPoint]) -> list[GpsPoint]:
         if pt.timestamp_utc > deduped[-1].timestamp_utc:
             deduped.append(pt)
 
+    # La velocidad se deriva de la distancia acumulada filtrada (M-08): el ruido con el
+    # vehículo detenido no debe parecer movimiento ni desactivar el filtro de detenido.
+    cum = cumulative_track_distances(deduped)
     enriched: list[GpsPoint] = []
     for idx, pt in enumerate(deduped):
         speed = pt.speed_kmh
@@ -119,10 +130,11 @@ def _derive_kinematics(points: list[GpsPoint]) -> list[GpsPoint]:
 
         a, b = (ref_prev, pt) if ref_prev is not None else (pt, ref_next)
         if a is not None and b is not None and b is not a:
+            ia, ib = (idx - 1, idx) if ref_prev is not None else (idx, idx + 1)
             dt = (b.timestamp_utc - a.timestamp_utc).total_seconds()
             dist_m = haversine_meters(a.lat, a.lon, b.lat, b.lon)
             if speed is None and dt > 0:
-                speed = (dist_m / dt) * 3.6
+                speed = ((cum[ib] - cum[ia]) / dt) * 3.6
             if heading is None and dist_m > 0.2:
                 heading = bearing_degrees(a.lat, a.lon, b.lat, b.lon)
 
@@ -323,8 +335,11 @@ def interpolate_position(
     target_ts = target_utc.timestamp()
     timestamps = [p.timestamp_utc.timestamp() for p in points]
 
-    # Margen leve de 1 s en extremos para no perder el primer/último cuadro por redondeo de reloj.
-    if target_ts < timestamps[0] - 1.0 or target_ts > timestamps[-1] + 1.0:
+    # Margen leve en extremos para no perder el primer/último cuadro por redondeo de reloj.
+    if (
+        target_ts < timestamps[0] - GPS_EDGE_MARGIN_SECONDS
+        or target_ts > timestamps[-1] + GPS_EDGE_MARGIN_SECONDS
+    ):
         return None
 
     if target_ts <= timestamps[0]:
@@ -353,6 +368,8 @@ def interpolate_position(
     p_left = points[idx - 1]
     p_right = points[idx]
     span = timestamps[idx] - timestamps[idx - 1]
+    # Para posicionar fotogramas no se interpola a través de un hueco mayor al máximo. (Para
+    # ubicar mojones, GpxTrackIndex y la web admiten instantes cerca de un punto real.)
     if span > max_gap_seconds:
         return None
 
@@ -671,31 +688,84 @@ def compute_position_confidence(
     return "C"
 
 
+def cumulative_track_distances(points: list[GpsPoint]) -> list[float]:
+    """Distancia acumulada (m) por punto, sin sumar el ruido del receptor (auditoría M-08).
+
+    Se acumula solo cuando el punto se aleja al menos GPS_JITTER_THRESHOLD_M del último punto
+    aceptado (ancla). Los puntos intermedios reciben la distancia de su proyección sobre el
+    tramo ancla→punto, sin retroceder, para que la progresión siga siendo continua.
+    """
+    if not points:
+        return []
+    cum = [0.0] * len(points)
+    anchor = 0
+    for idx in range(1, len(points)):
+        a = points[anchor]
+        b = points[idx]
+        seg = haversine_meters(a.lat, a.lon, b.lat, b.lon)
+        if seg < GPS_JITTER_THRESHOLD_M:
+            cum[idx] = cum[anchor]
+            continue
+        cos_lat = max(0.2, math.cos(math.radians(a.lat)))
+        bx = (b.lon - a.lon) * 111_320.0 * cos_lat
+        by = (b.lat - a.lat) * 111_320.0
+        len_sq = bx * bx + by * by
+        floor_m = cum[anchor]
+        for mid in range(anchor + 1, idx):
+            m = points[mid]
+            mx = (m.lon - a.lon) * 111_320.0 * cos_lat
+            my = (m.lat - a.lat) * 111_320.0
+            frac = 0.0 if len_sq <= 1e-12 else max(0.0, min(1.0, (mx * bx + my * by) / len_sq))
+            floor_m = max(floor_m, cum[anchor] + frac * seg)
+            cum[mid] = floor_m
+        cum[idx] = cum[anchor] + seg
+        anchor = idx
+    return cum
+
+
+_CUM_CACHE: tuple[int, int, GpsPoint, GpsPoint, list[float], list[float]] | None = None
+
+
+def _cumulative_with_times(points: list[GpsPoint]) -> tuple[list[float], list[float]]:
+    global _CUM_CACHE
+    cached = _CUM_CACHE
+    if (
+        cached is not None
+        and cached[0] == id(points)
+        and cached[1] == len(points)
+        and cached[2] is points[0]
+        and cached[3] is points[-1]
+    ):
+        return cached[4], cached[5]
+    cum = cumulative_track_distances(points)
+    times = [p.timestamp_utc.timestamp() for p in points]
+    _CUM_CACHE = (id(points), len(points), points[0], points[-1], cum, times)
+    return cum, times
+
+
+def _distance_at(cum: list[float], times: list[float], ts: float) -> float:
+    if ts <= times[0]:
+        return cum[0]
+    if ts >= times[-1]:
+        return cum[-1]
+    idx = bisect_right(times, ts)
+    t0, t1 = times[idx - 1], times[idx]
+    ratio = 0.0 if t1 <= t0 else (ts - t0) / (t1 - t0)
+    return cum[idx - 1] + ratio * (cum[idx] - cum[idx - 1])
+
+
 def distance_along_track_meters(
     points: list[GpsPoint],
     start_utc: datetime,
     target_pos: InterpolatedPosition,
 ) -> float:
-    """Distancia acumulada determinista sobre la traza GPS desde start_utc hasta target_pos."""
+    """Distancia acumulada sobre la traza GPS desde start_utc hasta target_pos.
+
+    Usa la distancia filtrada de cumulative_track_distances (sin ruido con el vehículo detenido).
+    """
     if len(points) < 2 or target_pos.timestamp_utc <= start_utc:
         return 0.0
-
-    start_ts = start_utc.timestamp()
-    target_ts = target_pos.timestamp_utc.timestamp()
-
-    start_interp = interpolate_position(points, start_utc, max_gap_seconds=3600.0)
-    prev_lat = start_interp.lat if start_interp else points[0].lat
-    prev_lon = start_interp.lon if start_interp else points[0].lon
-
-    total_m = 0.0
-    for pt in points:
-        pt_ts = pt.timestamp_utc.timestamp()
-        if pt_ts <= start_ts:
-            continue
-        if pt_ts >= target_ts:
-            break
-        total_m += haversine_meters(prev_lat, prev_lon, pt.lat, pt.lon)
-        prev_lat, prev_lon = pt.lat, pt.lon
-
-    total_m += haversine_meters(prev_lat, prev_lon, target_pos.lat, target_pos.lon)
-    return round(total_m, 2)
+    cum, times = _cumulative_with_times(points)
+    d_start = _distance_at(cum, times, start_utc.timestamp())
+    d_target = _distance_at(cum, times, target_pos.timestamp_utc.timestamp())
+    return round(max(0.0, d_target - d_start), 2)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ChainageReferenceStep,
@@ -15,11 +15,13 @@ import {
   type ProcessingJobRow,
   type VideoDerivativeSummary,
 } from "@/components/ProcessingRunsPanel";
-import type { ChainageDirection } from "@/lib/chainage";
+import { parseGpxText, type ChainageDirection } from "@/lib/chainage";
+import { cellularWarning, useConnectionType } from "@/lib/connection";
+import { formatDate, formatFileSize } from "@/lib/format";
+import { buttonClass } from "@/components/ui/Button";
 import {
   DEFAULT_PAVEMENT_MODEL_NAME,
   DEFAULT_PAVEMENT_MODEL_VERSION,
-  PILOT_WARNING_BANNER,
 } from "@/lib/domain";
 import { createClient } from "@/lib/supabase/client";
 import { getSupabaseEnv } from "@/lib/supabase/env";
@@ -30,12 +32,40 @@ import {
   type ResumableUploadHandle,
 } from "@/lib/tus-upload";
 import {
-  formatBytes,
-  formatDuration,
   readBrowserVideoMetadata,
   readMp4CreationTimeMs,
   sortAndAssignChapters,
 } from "@/lib/video-files";
+import {
+  buildGpxStoragePath,
+  buildSurveyVideoInsert,
+  GPX_UPLOAD_OPTIONS,
+  SURVEY_VIDEO_UPLOADED_UPDATE,
+} from "@/lib/upload-rows";
+import {
+  currentRunsByVideo,
+  displayGpxName,
+  formatClock,
+  nextPipelineVersion,
+  operatorNotices,
+  operatorProgress,
+  type OperatorNotice,
+} from "@/lib/operator-ui";
+import { MilestonesStep } from "@/components/survey-wizard/MilestonesStep";
+import {
+  NoticeList,
+  OperatorProgressPanel,
+} from "@/components/survey-wizard/OperatorProgressPanel";
+import {
+  RouteStepFields,
+  type RouteOption,
+  type SurveyDirection,
+} from "@/components/survey-wizard/RouteStepFields";
+import {
+  WizardNav,
+  WizardSteps,
+  type WizardStep,
+} from "@/components/survey-wizard/WizardSteps";
 
 export interface ExistingVideoRow {
   id: string;
@@ -49,7 +79,15 @@ export interface ExistingVideoRow {
   height: number | null;
   storage_path: string;
   upload_status: string;
+  /** Hora de grabación leída del archivo (la completa el análisis). */
+  recorded_at?: string | null;
+  codec?: string | null;
+  /** Fecha de carga (pestaña Archivos). */
+  created_at?: string | null;
 }
+
+/** Parte de la ficha que muestra esta instancia; «all» conserva la pantalla completa. */
+export type UploadSection = "all" | "wizard" | "resumen" | "archivos" | "tecnico";
 
 interface UploadItemState {
   id: string;
@@ -65,6 +103,9 @@ interface UploadItemState {
   bytesUploaded: number;
   status: "uploading" | "paused" | "uploaded" | "error";
   errorMessage: string | null;
+  /** undefined: todavía no analizado. */
+  recordedAt?: string | null;
+  codec?: string | null;
 }
 
 export interface SurveyQualityConfig {
@@ -88,8 +129,28 @@ interface SurveyUploadWorkspaceProps {
   initialExternalGpsPath?: string | null;
   initialGpxText?: string | null;
   initialPrimaryVideoUrl?: string | null;
+  /** Video que corresponde a initialPrimaryVideoUrl (auditoría A-04). */
+  initialPrimaryVideoId?: string | null;
   initialGpsTimeOffsetSeconds?: number;
   initialQualityConfig?: SurveyQualityConfig;
+  /** Paso del asistente al abrir (?paso=N). Sin él: progreso si ya se procesó, si no «Archivos». */
+  initialStep?: WizardStep;
+  /** «Detalles técnicos» abierto por defecto solo para admin. */
+  isAdmin?: boolean;
+  routes?: RouteOption[];
+  surveyInfo?: {
+    routeId: string;
+    routeLabel: string;
+    direction: SurveyDirection;
+    surveyDate: string;
+  };
+  /** Parte de la ficha a mostrar (por defecto, todo junto como antes). */
+  section?: UploadSection;
+  /** URL firmada de descarga de cada video original (pestaña Archivos). */
+  videoDownloadUrls?: Record<string, string>;
+  /** URL firmada de descarga del GPX y sus datos de archivo (pestaña Archivos). */
+  gpxDownloadUrl?: string | null;
+  gpxFileInfo?: { sizeBytes: number | null; createdAt: string | null } | null;
 }
 
 function generateUuid(): string {
@@ -121,8 +182,17 @@ export function SurveyUploadWorkspace({
   initialExternalGpsPath = null,
   initialGpxText = null,
   initialPrimaryVideoUrl = null,
+  initialPrimaryVideoId = null,
   initialGpsTimeOffsetSeconds = 0,
   initialQualityConfig = {},
+  initialStep,
+  isAdmin = false,
+  routes = [],
+  surveyInfo,
+  section = "all",
+  videoDownloadUrls = {},
+  gpxDownloadUrl = null,
+  gpxFileInfo = null,
 }: SurveyUploadWorkspaceProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -149,6 +219,8 @@ export function SurveyUploadWorkspace({
             ? "error"
             : "paused",
       errorMessage: null,
+      recordedAt: v.recorded_at,
+      codec: v.codec,
     })),
   );
   const [runs, setRuns] = useState<ExistingRunRow[]>(initialRuns);
@@ -163,6 +235,9 @@ export function SurveyUploadWorkspace({
     null,
   );
   const [videoRecordedAtMs, setVideoRecordedAtMs] = useState<number | null>(null);
+  // Auditoría A-04: id del video que se muestra para marcar mojones (local o ya subido).
+  const previewFileRef = useRef<File | null>(null);
+  const [localPreviewVideoId, setLocalPreviewVideoId] = useState<string | null>(null);
   const [gpsSource, setGpsSource] = useState<string>(initialGpsSource);
   const [externalGpsPath, setExternalGpsPath] = useState<string | null>(
     initialExternalGpsPath,
@@ -190,6 +265,24 @@ export function SurveyUploadWorkspace({
   const [isStartingProcessing, setIsStartingProcessing] = useState(false);
   const [busyRunId, setBusyRunId] = useState<string | null>(null);
 
+  // Asistente del operador (2026-12-10).
+  const [view, setView] = useState<"wizard" | "status">(
+    section === "wizard" || initialStep ? "wizard" : initialRuns.length > 0 ? "status" : "wizard",
+  );
+  const [step, setStep] = useState<WizardStep>(initialStep ?? 2);
+  const [routeId, setRouteId] = useState(surveyInfo?.routeId ?? routes[0]?.id ?? "");
+  const [direction, setDirection] = useState<SurveyDirection>(
+    surveyInfo?.direction ?? initialDirection,
+  );
+  const [surveyDate, setSurveyDate] = useState(surveyInfo?.surveyDate ?? "");
+  const [isSavingRoute, setIsSavingRoute] = useState(false);
+  const [gpxDisplayName, setGpxDisplayName] = useState<string | null>(
+    displayGpxName(initialExternalGpsPath),
+  );
+  const [detailsOpen, setDetailsOpen] = useState(isAdmin);
+  const [labeledRequested, setLabeledRequested] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
   const hasUploadedVideo = videos.some((v) => v.status === "uploaded");
   const hasActiveUpload = videos.some((v) => v.status === "uploading");
 
@@ -204,7 +297,7 @@ export function SurveyUploadWorkspace({
     ] = await Promise.all([
       supabase
         .from("survey_videos")
-        .select("id, sha256, duration_seconds, width, height")
+        .select("id, sha256, duration_seconds, width, height, recorded_at, codec")
         .eq("survey_id", surveyId),
       supabase
         .from("processing_runs")
@@ -264,6 +357,8 @@ export function SurveyUploadWorkspace({
             duration_seconds: number | null;
             width: number | null;
             height: number | null;
+            recorded_at?: string | null;
+            codec?: string | null;
           }) => [v.id, v],
         ),
       );
@@ -277,6 +372,8 @@ export function SurveyUploadWorkspace({
             durationSeconds: fresh.duration_seconds ?? item.durationSeconds,
             width: fresh.width ?? item.width,
             height: fresh.height ?? item.height,
+            recordedAt: fresh.recorded_at,
+            codec: fresh.codec,
           };
         }),
       );
@@ -310,13 +407,18 @@ export function SurveyUploadWorkspace({
     }
   }, [surveyId]);
 
+  const waitingLabeled =
+    labeledRequested &&
+    !derivatives.some((d) => d.derivative_type === "labeled_1080p_h264");
+
   useEffect(() => {
-    if (!isAnyRunActive(runs, jobs)) return;
+    if (!isAnyRunActive(runs, jobs) && !waitingLabeled) return;
     const timer = setInterval(() => {
+      setNowMs(Date.now());
       void refreshProcessingState();
     }, 2000);
     return () => clearInterval(timer);
-  }, [runs, jobs, refreshProcessingState]);
+  }, [runs, jobs, waitingLabeled, refreshProcessingState]);
 
   useEffect(() => {
     return () => {
@@ -335,11 +437,7 @@ export function SurveyUploadWorkspace({
     );
   }
 
-  async function startTusUploadForItem(
-    item: UploadItemState,
-    file: File,
-    meta: { durationSeconds: number | null; width: number | null; height: number | null },
-  ) {
+  async function startTusUploadForItem(item: UploadItemState, file: File) {
     const supabase = createClient();
     const {
       data: { session },
@@ -374,12 +472,7 @@ export function SurveyUploadWorkspace({
         handlesRef.current.delete(item.id);
         const { error: updateError } = await supabase
           .from("survey_videos")
-          .update({
-            upload_status: "uploaded",
-            duration_seconds: meta.durationSeconds,
-            width: meta.width,
-            height: meta.height,
-          })
+          .update(SURVEY_VIDEO_UPLOADED_UPDATE)
           .eq("id", item.id);
 
         if (updateError) {
@@ -409,9 +502,22 @@ export function SurveyUploadWorkspace({
     await handle.start();
   }
 
-  async function handleFilesSelected(selected: File[]) {
+  async function handleFilesSelected(all: File[]) {
+    if (all.length === 0) return;
+    // Una sola zona para videos y GPX: el GPX se vincula al relevamiento y los videos se suben.
+    const isGpx = (f: File) => /\.gpx$/i.test(f.name) || /gpx/i.test(f.type);
+    const gpxFiles = all.filter(isGpx);
+    const selected = all.filter((f) => !isGpx(f));
+    if (gpxFiles.length > 0) {
+      await handleGpsFileSelected(gpxFiles[0]);
+      if (gpxFiles.length > 1) {
+        setGlobalError(
+          `Elegiste ${gpxFiles.length} archivos GPX; se usó «${gpxFiles[0].name}». Un recorrido lleva un solo GPX.`,
+        );
+      }
+    }
     if (selected.length === 0) return;
-    setGlobalError(null);
+    if (gpxFiles.length <= 1) setGlobalError(null);
     setIsPreparingFiles(true);
 
     try {
@@ -443,11 +549,15 @@ export function SurveyUploadWorkspace({
         const meta = await readBrowserVideoMetadata(entry.file);
         const recordedAt = await readMp4CreationTimeMs(entry.file);
         if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+          if (previewFileRef.current === null) previewFileRef.current = entry.file;
           setLocalVideoObjectUrl((prev) => prev ?? URL.createObjectURL(entry.file));
         }
         setVideoRecordedAtMs((prev) => prev ?? recordedAt);
 
         if (resumableExisting) {
+          if (previewFileRef.current === entry.file) {
+            setLocalPreviewVideoId(resumableExisting.id);
+          }
           localFilesRef.current.set(resumableExisting.id, entry.file);
           updateVideoState(resumableExisting.id, {
             durationSeconds:
@@ -455,11 +565,12 @@ export function SurveyUploadWorkspace({
             width: meta.width ?? resumableExisting.width,
             height: meta.height ?? resumableExisting.height,
           });
-          await startTusUploadForItem(resumableExisting, entry.file, meta);
+          await startTusUploadForItem(resumableExisting, entry.file);
           continue;
         }
 
         const videoId = generateUuid();
+        if (previewFileRef.current === entry.file) setLocalPreviewVideoId(videoId);
         const storagePath = buildVideoStoragePath(
           orgId,
           surveyId,
@@ -469,23 +580,18 @@ export function SurveyUploadWorkspace({
 
         const { error: insertError } = await supabase
           .from("survey_videos")
-          .insert({
-            id: videoId,
-            org_id: orgId,
-            survey_id: surveyId,
-            chapter_index: entry.chapterIndex,
-            recording_group_id: entry.recordingGroupId,
-            storage_bucket: "survey-videos",
-            storage_path: storagePath,
-            original_filename: entry.file.name,
-            file_size_bytes: entry.file.size,
-            mime_type: entry.file.type || "video/mp4",
-            duration_seconds: meta.durationSeconds,
-            width: meta.width,
-            height: meta.height,
-            upload_status: "uploading",
-            uploaded_by: user.id,
-          });
+          .insert(
+            buildSurveyVideoInsert({
+              id: videoId,
+              orgId,
+              surveyId,
+              chapterIndex: entry.chapterIndex,
+              recordingGroupId: entry.recordingGroupId,
+              storagePath,
+              file: entry.file,
+              uploadedBy: user.id,
+            }),
+          );
 
         if (insertError) {
           setGlobalError(
@@ -513,7 +619,7 @@ export function SurveyUploadWorkspace({
         localFilesRef.current.set(videoId, entry.file);
         currentVideos = [...currentVideos, newItem];
         setVideos((prev) => [...prev, newItem]);
-        await startTusUploadForItem(newItem, entry.file, meta);
+        await startTusUploadForItem(newItem, entry.file);
       }
     } catch (err) {
       const msg =
@@ -536,17 +642,13 @@ export function SurveyUploadWorkspace({
     const file = localFilesRef.current.get(item.id);
     if (!file) {
       setGlobalError(
-        `Para reanudar "${item.filename}" después de recargar la página, volvé a seleccionar el mismo archivo desde tu dispositivo: TUS continuará desde el último fragmento guardado.`,
+        `Para seguir subiendo «${item.filename}» después de recargar la página, volvé a elegir el mismo archivo: la subida sigue desde donde quedó.`,
       );
       fileInputRef.current?.click();
       return;
     }
 
-    await startTusUploadForItem(item, file, {
-      durationSeconds: item.durationSeconds,
-      width: item.width,
-      height: item.height,
-    });
+    await startTusUploadForItem(item, file);
   }
 
   async function handleGpsFileSelected(file: File | null) {
@@ -557,13 +659,12 @@ export function SurveyUploadWorkspace({
 
     try {
       const supabase = createClient();
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const storagePath = `${orgId}/${surveyId}/${safeName}`;
+      const storagePath = buildGpxStoragePath(orgId, surveyId, file.name);
       const nextSource = "gpx";
 
       const { error: uploadError } = await supabase.storage
         .from("survey-gps")
-        .upload(storagePath, file, { upsert: true });
+        .upload(storagePath, file, GPX_UPLOAD_OPTIONS);
       if (uploadError) {
         setGlobalError(`No se pudo subir el archivo GPS: ${uploadError.message}`);
         return;
@@ -583,6 +684,7 @@ export function SurveyUploadWorkspace({
       }
 
       setExternalGpsPath(storagePath);
+      setGpxDisplayName(file.name);
       setGpsSource(nextSource);
       try {
         const text = await file.text();
@@ -590,8 +692,7 @@ export function SurveyUploadWorkspace({
       } catch {
         // Ignore if file.text() unavailable in mocked browser
       }
-      setGpsNotice(`Archivo ${file.name} vinculado (${nextSource.toUpperCase()}).`);
-      router.refresh();
+      setGpsNotice(`GPX «${file.name}» vinculado al recorrido.`);
     } catch (err) {
       setGlobalError(
         err instanceof Error ? err.message : "Error inesperado al subir GPS.",
@@ -601,13 +702,13 @@ export function SurveyUploadWorkspace({
     }
   }
 
-  async function handleSaveGpsOffset() {
+  async function handleSaveGpsOffset(value?: number): Promise<boolean> {
     setGlobalError(null);
     setGpsNotice(null);
-    const parsedOffset = Number.parseFloat(gpsOffsetInput);
+    const parsedOffset = value ?? Number.parseFloat(gpsOffsetInput);
     if (!Number.isFinite(parsedOffset)) {
       setGlobalError("Ingresá un desfase válido en segundos (p. ej. 0, -2.5, 4).");
-      return;
+      return false;
     }
 
     setIsSavingGps(true);
@@ -620,12 +721,13 @@ export function SurveyUploadWorkspace({
 
       if (error) {
         setGlobalError(`No se pudo guardar el desfase GPS: ${error.message}`);
-        return;
+        return false;
       }
+      setGpsOffsetInput(String(parsedOffset));
       setGpsNotice(
-        `Desfase actualizado a ${parsedOffset} s. Si ya procesaste el video, usá "Reprocesar" para aplicar el nuevo ajuste.`,
+        `Desfase actualizado a ${parsedOffset} s. Si ya procesaste el video, volvé a procesarlo para aplicar el ajuste.`,
       );
-      router.refresh();
+      return true;
     } finally {
       setIsSavingGps(false);
     }
@@ -676,7 +778,7 @@ export function SurveyUploadWorkspace({
         setGlobalError(`No se pudieron guardar los umbrales: ${error.message}`);
         return;
       }
-      setGpsNotice("Umbrales de desenfoque y exposición guardados para próximas corridas.");
+      setGpsNotice("Umbrales de desenfoque y exposición guardados para los próximos procesamientos.");
       router.refresh();
     } finally {
       setIsSavingGps(false);
@@ -704,10 +806,15 @@ export function SurveyUploadWorkspace({
       if (Array.isArray(data)) {
         setRuns(data as ExistingRunRow[]);
       }
+      if (section === "wizard") {
+        // Dentro de la ficha: volver a Resumen, donde se ve el avance.
+        router.replace(`/relevamientos/${surveyId}?tab=resumen`);
+        return;
+      }
+      setView("status");
       await refreshProcessingState();
-      router.refresh();
     } catch {
-      setGlobalError("Error inesperado al encolar el procesamiento.");
+      setGlobalError("Error inesperado al iniciar el procesamiento.");
     } finally {
       setIsStartingProcessing(false);
     }
@@ -750,24 +857,18 @@ export function SurveyUploadWorkspace({
     }
   }
 
-  async function handleReprocessVideo(
-    videoId: string,
-    modelName: string,
-    modelVersion: string,
-  ) {
+  async function handleReprocessVideo(videoId: string) {
     setGlobalError(null);
     setBusyRunId(videoId);
     try {
       const supabase = createClient();
-      const safeModelName =
-        modelName === "mock" ? DEFAULT_PAVEMENT_MODEL_NAME : modelName;
-      const safeModelVersion =
-        modelName === "mock" ? DEFAULT_PAVEMENT_MODEL_VERSION : modelVersion;
+      // Siempre el modelo real que tiene cargado el análisis: otra versión de modelo la
+      // rechaza (auditoría M-13). La corrida nueva se distingue por la versión de proceso.
       const { error } = await supabase.rpc("reprocess_survey_video", {
         p_video_id: videoId,
-        p_model_name: safeModelName,
-        p_model_version: safeModelVersion,
-        p_pipeline_version: "1.0",
+        p_model_name: DEFAULT_PAVEMENT_MODEL_NAME,
+        p_model_version: DEFAULT_PAVEMENT_MODEL_VERSION,
+        p_pipeline_version: nextPipelineVersion(runs, videoId),
       });
       if (error) {
         setGlobalError(error.message);
@@ -779,390 +880,756 @@ export function SurveyUploadWorkspace({
     }
   }
 
+  async function handleSaveRouteStep() {
+    setGlobalError(null);
+    if (!routeId) {
+      setGlobalError("Elegí la ruta del recorrido.");
+      return;
+    }
+    setIsSavingRoute(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("surveys")
+        .update({ route_id: routeId, direction, survey_date: surveyDate })
+        .eq("id", surveyId);
+      if (error) {
+        setGlobalError(`No se pudieron guardar los datos del recorrido: ${error.message}`);
+        return;
+      }
+      setStep(2);
+      router.refresh();
+    } finally {
+      setIsSavingRoute(false);
+    }
+  }
+
+  async function handleRequestLabeled() {
+    setGlobalError(null);
+    const finished = currentRunsByVideo(runs).filter(
+      (r) =>
+        (r.status === "revision_pendiente" || r.status === "finalizado") &&
+        !derivatives.some(
+          (d) => d.run_id === r.id && d.derivative_type === "labeled_1080p_h264",
+        ),
+    );
+    if (finished.length === 0) return;
+    setBusyRunId("labeled");
+    try {
+      const supabase = createClient();
+      for (const r of finished) {
+        const { error } = await supabase.rpc("request_labeled_video", { p_run_id: r.id });
+        if (error) {
+          setGlobalError(`No se pudo pedir el video rotulado: ${error.message}`);
+          return;
+        }
+      }
+      setLabeledRequested(true);
+      await refreshProcessingState();
+    } finally {
+      setBusyRunId(null);
+    }
+  }
+
+  async function handleCancelCurrent() {
+    for (const r of currentRunsByVideo(runs)) {
+      if (isAnyRunActive([r])) await handleCancelRun(r.id);
+    }
+  }
+
+  function openDetails(focusId?: string) {
+    setDetailsOpen(true);
+    if (focusId) {
+      setTimeout(() => {
+        const el = document.getElementById(focusId);
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        el?.focus();
+      }, 50);
+    }
+  }
+
+  async function handleNoticeAction(notice: OperatorNotice) {
+    if (notice.action === "reintentar" && notice.runId) {
+      await handleRetryRun(notice.runId);
+    } else if (notice.action === "ajustar_desfase") {
+      openDetails("gps-offset-input");
+    } else if (notice.action === "ver_detalles") {
+      openDetails();
+    } else if (
+      notice.action === "usar_desfase_sugerido" &&
+      typeof notice.suggestedOffsetSeconds === "number"
+    ) {
+      const saved = await handleSaveGpsOffset(notice.suggestedOffsetSeconds);
+      if (!saved) return;
+      for (const r of currentRunsByVideo(runs)) {
+        await handleReprocessVideo(r.video_id);
+      }
+    }
+  }
+
+  // Auditoría A-04: los mojones se anclan al video que se ve, no al primero de la lista.
+  const referenceVideoId = localVideoObjectUrl ? localPreviewVideoId : initialPrimaryVideoId;
+
+  const noticeVideos = videos.map((v) => ({
+    id: v.id,
+    filename: v.filename,
+    recordedAt: v.recordedAt,
+    codec: v.codec,
+  }));
+  const allNotices = operatorNotices({
+    videos: noticeVideos,
+    runs,
+    hasGpx: Boolean(externalGpsPath),
+  });
+  const filesNotices = allNotices.filter(
+    (n) =>
+      n.id.startsWith("video_editado") || (n.id === "sin_gpx" && hasUploadedVideo),
+  );
+  const progress = operatorProgress(runs, jobs, nowMs);
+  const connectionType = useConnectionType();
+  const cellularNotices = videos
+    .filter((v) => v.status !== "uploaded")
+    .map((v) => cellularWarning(v.fileSizeBytes, connectionType))
+    .filter((m): m is string => m !== null);
+
+  const activeCalibration =
+    calibrations.find((c) => c.is_active) ?? calibrations[0] ?? null;
+
+  const gpxMatch = useMemo(() => {
+    if (!gpxText || videoRecordedAtMs === null) return null;
+    const pts = parseGpxText(gpxText);
+    if (pts.length === 0) return null;
+    const first = pts[0].timestampMs;
+    const last = pts[pts.length - 1].timestampMs;
+    const offsetMs = (Number.parseFloat(gpsOffsetInput) || 0) * 1000;
+    const start = videoRecordedAtMs + offsetMs;
+    return start >= first - 60_000 && start <= last;
+  }, [gpxText, videoRecordedAtMs, gpsOffsetInput]);
+
+  const routeLabel =
+    routes.find((r) => r.id === routeId)
+      ? `${routes.find((r) => r.id === routeId)?.code} · ${routes.find((r) => r.id === routeId)?.name}`
+      : (surveyInfo?.routeLabel ?? "Ruta");
+  const uploadedVideos = videos.filter((v) => v.status === "uploaded");
+  const totalDuration = uploadedVideos.reduce(
+    (s, v) => s + (v.durationSeconds ?? 0),
+    0,
+  );
+  const milestonesSummary =
+    activeCalibration && activeCalibration.milestones.length > 0
+      ? `Mojones: ${activeCalibration.milestones
+          .map((m) => `km ${String(m.km).replace(".", ",")}`)
+          .join(" y ")}`
+      : "Sin mojones: la ubicación sale solo del GPS";
+
+  const tick = (
+    <span
+      aria-label="Listo"
+      className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ok text-sm font-bold text-white"
+    >
+      ✓
+    </span>
+  );
+
+  const showMain = section === "all" || section === "wizard" || section === "resumen";
+  const createdAtById = new Map(initialVideos.map((v) => [v.id, v.created_at ?? null]));
+  const currentRunIds = new Set(progress.currentRuns.map((r) => r.id));
+  const labeledFiles = derivatives.filter(
+    (d) => currentRunIds.has(d.run_id) && d.derivative_type === "labeled_1080p_h264",
+  );
+  const labeledInProgress =
+    labeledRequested ||
+    jobs.some(
+      (j) =>
+        currentRunIds.has(j.run_id) &&
+        j.job_type === "render_labeled_video" &&
+        (j.status === "queued" || j.status === "running"),
+    );
+  const canGenerateLabeled = progress.currentRuns.some(
+    (r) => r.status === "revision_pendiente" || r.status === "finalizado",
+  );
+
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
-              Paso 2 · Carga directa reanudable (TUS)
-            </p>
-            <h2 className="mt-1 text-lg font-semibold text-[#162328]">
-              Videos del relevamiento
-            </h2>
-          </div>
-          <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
-            {PILOT_WARNING_BANNER}
-          </span>
-        </div>
-
-        <div
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            const droppedFiles = Array.from(e.dataTransfer.files);
-            void handleFilesSelected(droppedFiles);
-          }}
-          className="mt-4 rounded-xl border-2 border-dashed border-[#C9C4B8] bg-[#FAF9F6] p-8 text-center"
-        >
-          <p className="text-sm font-medium text-[#162328]">
-            Arrastrá tus videos acá o elegilos desde el dispositivo
-          </p>
-          <p className="mt-1 text-xs text-[#526066]">
-            MP4 o MOV · El archivo sube directo a Supabase Storage (fragmentos
-            de 6 MiB, nunca pasa por Vercel). Si se corta la conexión, podés
-            reanudar sin empezar de cero.
-          </p>
-          <input
-            id="video-file-input"
-            ref={fileInputRef}
-            type="file"
-            accept="video/mp4,video/quicktime,.mp4,.mov"
-            multiple
-            onChange={(e) => {
-              const selectedFiles = Array.from(e.target.files ?? []);
-              e.target.value = "";
-              void handleFilesSelected(selectedFiles);
-            }}
-            className="sr-only"
-          />
-          <label
-            htmlFor="video-file-input"
-            className="mt-4 inline-block cursor-pointer rounded-lg bg-[#0F3D4C] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B2E39]"
-          >
-            {isPreparingFiles ? "Preparando archivos..." : "Seleccionar video(s)"}
-          </label>
-        </div>
-
-        {globalError && (
-          <p
-            role="alert"
-            className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700"
-          >
-            {globalError}
-          </p>
-        )}
-
-        <div className="mt-6 space-y-3">
-          {videos.map((item) => {
-            const pct =
-              item.fileSizeBytes > 0
-                ? Math.min(
-                    100,
-                    Math.round((item.bytesUploaded / item.fileSizeBytes) * 100),
-                  )
-                : 0;
-
-            return (
-              <div
-                key={item.id}
-                className="rounded-xl border border-[#E3DFD6] bg-[#FAF9F6] p-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="rounded bg-[#0F3D4C]/10 px-2 py-0.5 text-xs font-semibold text-[#0F3D4C]">
-                        Cap. {item.chapterIndex}
-                      </span>
-                      <span className="font-medium text-[#162328]">
-                        {item.filename}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-[#526066]">
-                      Tamaño: {formatBytes(item.fileSizeBytes)} · Duración:{" "}
-                      {formatDuration(item.durationSeconds)}
-                      {item.width && item.height
-                        ? ` · ${item.width}×${item.height}`
-                        : ""}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {item.status === "uploading" && (
-                      <button
-                        type="button"
-                        onClick={() => void handlePause(item.id)}
-                        className="rounded-lg border border-[#C9C4B8] bg-white px-3 py-1 text-xs font-medium text-[#162328] hover:bg-[#F1EFE9]"
-                      >
-                        Pausar
-                      </button>
-                    )}
-                    {(item.status === "paused" || item.status === "error") && (
-                      <button
-                        type="button"
-                        onClick={() => void handleResume(item)}
-                        className="rounded-lg bg-[#0F3D4C] px-3 py-1 text-xs font-medium text-white hover:bg-[#0B2E39]"
-                      >
-                        Reanudar
-                      </button>
-                    )}
-                    {item.status === "uploaded" && (
-                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-                        Video recibido
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-3">
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#E3DFD6]">
-                    <div
-                      className={`h-full transition-all ${
-                        item.status === "uploaded"
-                          ? "bg-emerald-600"
-                          : "bg-[#0F3D4C]"
-                      }`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <div className="mt-1 flex justify-between text-xs text-[#526066]">
-                    <span>
-                      {formatBytes(item.bytesUploaded)} /{" "}
-                      {formatBytes(item.fileSizeBytes)}
-                    </span>
-                    <span>{pct}%</span>
-                  </div>
-                </div>
-
-                {item.errorMessage && (
-                  <p className="mt-2 text-xs text-amber-800">
-                    {item.errorMessage}
+      {section === "archivos" && (
+        <section aria-labelledby="archivos-titulo" className="rounded-[var(--radius-lg)] border border-line bg-surface shadow-sm">
+          <h2 id="archivos-titulo" className="px-5 pt-4 text-base font-semibold text-ink">
+            Archivos del recorrido
+          </h2>
+          <ul aria-label="Archivos del relevamiento" className="divide-y divide-line">
+            {videos.map((v) => (
+              <FileRow
+                key={v.id}
+                kind="Video original"
+                name={v.filename}
+                size={v.fileSizeBytes}
+                date={createdAtById.get(v.id) ?? null}
+                href={v.status === "uploaded" ? (videoDownloadUrls[v.id] ?? null) : null}
+                note={v.status === "uploaded" ? null : "Todavía no terminó de subirse"}
+              />
+            ))}
+            {gpxDisplayName && (
+              <FileRow
+                kind="Recorrido GPS"
+                name={gpxDisplayName}
+                size={gpxFileInfo?.sizeBytes ?? null}
+                date={gpxFileInfo?.createdAt ?? null}
+                href={gpxDownloadUrl}
+              />
+            )}
+            <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-ink-muted">Copia del video con la progresiva escrita en pantalla</p>
+                <p className="font-semibold text-ink">Video con kilometraje</p>
+                {labeledFiles[0] && (
+                  <p className="num text-xs text-ink-muted">
+                    {formatFileSize(labeledFiles[0].file_size_bytes)} · {formatDate(labeledFiles[0].created_at)}
                   </p>
                 )}
               </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
-              Paso 2b · GPS externo (GPX) y desfase de reloj
+              {labeledFiles.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {labeledFiles.map((d, i) =>
+                    d.signed_url ? (
+                      <a
+                        key={d.id}
+                        href={d.signed_url}
+                        download={`video-con-km-${i + 1}.mp4`}
+                        aria-label={labeledFiles.length > 1 ? `Descargar Video con kilometraje ${i + 1}` : "Descargar Video con kilometraje"}
+                        className={buttonClass("secondary")}
+                      >
+                        Descargar
+                      </a>
+                    ) : null,
+                  )}
+                </div>
+              ) : labeledInProgress ? (
+                <p role="status" className="text-sm text-ink-muted">Generándose. Puede tardar unos minutos.</p>
+              ) : canGenerateLabeled ? (
+                <button type="button" disabled={busyRunId !== null} onClick={() => void handleRequestLabeled()} className={buttonClass("secondary")}>
+                  Generar
+                </button>
+              ) : (
+                <p className="text-sm text-ink-muted">Disponible cuando termine el análisis.</p>
+              )}
+            </li>
+          </ul>
+          {globalError && (
+            <p role="alert" className="m-5 rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
+              {globalError}
             </p>
-            <h3 className="mt-1 text-base font-semibold text-[#162328]">
-              Sincronización de recorrido
-            </h3>
-            <p className="mt-1 text-xs text-[#526066]">
-              Para iPhone, cargá el archivo <code>.gpx</code> grabado en paralelo.
-              Si no hay archivo externo, el worker intentará leer telemetría
-              GPMF embebida o procesará a 1 fotograma/s sin mapa.
-            </p>
-            <p className="mt-2 text-xs text-[#162328]">
-              <strong>Estado GPS actual:</strong>{" "}
-              {externalGpsPath
-                ? `${gpsSource.toUpperCase()} · ${externalGpsPath.split("/").pop()}`
-                : "Sin archivo GPS externo"}
-            </p>
-          </div>
+          )}
+        </section>
+      )}
 
-          <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <input
-                id="gps-file-input"
-                type="file"
-                accept=".gpx,application/gpx+xml,text/xml"
-                disabled={isSavingGps}
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null;
-                  e.target.value = "";
-                  void handleGpsFileSelected(f);
-                }}
-                className="sr-only"
-              />
-              <label
-                htmlFor="gps-file-input"
-                className="inline-block cursor-pointer rounded-lg border border-[#0F3D4C] bg-white px-3 py-2 text-xs font-medium text-[#0F3D4C] hover:bg-[#0F3D4C]/5"
-              >
-                {externalGpsPath ? "Reemplazar GPX" : "Subir GPX"}
-              </label>
-            </div>
-
-            <div className="flex items-end gap-2">
-              <div>
-                <label
-                  htmlFor="gps-offset-input"
-                  className="block text-[11px] font-medium text-[#526066]"
-                >
-                  Desfase (s)
-                </label>
-                <input
-                  id="gps-offset-input"
-                  type="number"
-                  step="0.5"
-                  value={gpsOffsetInput}
-                  onChange={(e) => setGpsOffsetInput(e.target.value)}
-                  className="w-24 rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={isSavingGps}
-                onClick={() => void handleSaveGpsOffset()}
-                className="rounded-lg border border-[#C9C4B8] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#EFECE4] disabled:opacity-50"
-              >
-                Guardar desfase
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {gpsNotice && (
-          <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-            {gpsNotice}
-          </p>
-        )}
-
-        <div className="mt-4 border-t border-[#EAE6DC] pt-3">
-          <button
-            type="button"
-            onClick={() => setShowQualitySettings((prev) => !prev)}
-            className="text-xs font-medium text-[#0F3D4C] hover:underline"
+      {!showMain ? null : view === "status" ? (
+        <OperatorProgressPanel
+          surveyId={surveyId}
+          progress={progress}
+          notices={allNotices}
+          jobs={jobs}
+          derivatives={derivatives}
+          labeledRequested={labeledRequested}
+          busy={busyRunId !== null}
+          onRequestLabeled={() => void handleRequestLabeled()}
+          onNoticeAction={(n) => void handleNoticeAction(n)}
+          onCancel={() => void handleCancelCurrent()}
+          onEditSteps={() => {
+            if (section === "resumen") {
+              router.push(`/relevamientos/${surveyId}?paso=2`);
+              return;
+            }
+            setStep(2);
+            setView("wizard");
+          }}
+          showLabeled={section !== "resumen"}
+          showResultsLink={section !== "resumen"}
+        />
+      ) : (
+        <div className="space-y-4">
+          <WizardSteps current={step} />
+          <section
+            data-testid="wizard-step"
+            className="space-y-6 rounded-[var(--radius-lg)] border border-line bg-surface p-5 shadow-sm sm:p-6"
           >
-            {showQualitySettings
-              ? "Ocultar umbrales de desenfoque y exposición"
-              : "Configurar umbrales de desenfoque y exposición"}
-          </button>
+            {step === 1 && (
+              <>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                    Paso 1 de 4 · Recorrido
+                  </p>
+                  <h2 className="mt-1 text-lg font-semibold text-ink">
+                    ¿Qué tramo recorriste?
+                  </h2>
+                </div>
+                <RouteStepFields
+                  routes={routes}
+                  routeId={routeId}
+                  onRouteChange={setRouteId}
+                  direction={direction}
+                  onDirectionChange={setDirection}
+                  surveyDate={surveyDate}
+                  onDateChange={setSurveyDate}
+                />
+                {globalError && (
+                  <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
+                    {globalError}
+                  </p>
+                )}
+                <WizardNav
+                  onNext={() => void handleSaveRouteStep()}
+                  nextDisabled={!routeId}
+                  busy={isSavingRoute}
+                />
+              </>
+            )}
 
-          {showQualitySettings && (
-            <div className="mt-3 grid gap-3 sm:grid-cols-5">
-              <div>
-                <label
-                  htmlFor="q-blur"
-                  className="block text-[11px] font-medium text-[#526066]"
+            {step === 2 && (
+              <>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                    Paso 2 de 4 · Archivos
+                  </p>
+                  <h2 className="mt-1 text-lg font-semibold text-ink">
+                    Video y GPX del recorrido
+                  </h2>
+                </div>
+
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    void handleFilesSelected(Array.from(e.dataTransfer.files));
+                  }}
+                  className="rounded-[var(--radius-lg)] border-2 border-dashed border-line-strong bg-surface-muted p-8 text-center"
                 >
-                  Laplaciano mín.
-                </label>
-                <input
-                  id="q-blur"
-                  type="number"
-                  step="1"
-                  value={minBlurVariance}
-                  onChange={(e) => setMinBlurVariance(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-2 py-1 text-xs"
+                  <p className="text-base font-medium text-ink">
+                    Arrastrá acá el video y el GPX juntos
+                  </p>
+                  <p className="mt-1 text-sm text-ink-muted">
+                    Subí el video original del teléfono, sin editar. Si se corta la conexión, la
+                    subida sigue desde donde quedó.
+                  </p>
+                  <input
+                    id="video-file-input"
+                    ref={fileInputRef}
+                    type="file"
+                    accept="video/mp4,video/quicktime,.mp4,.mov,.gpx,application/gpx+xml"
+                    multiple
+                    onChange={(e) => {
+                      const selectedFiles = Array.from(e.target.files ?? []);
+                      e.target.value = "";
+                      void handleFilesSelected(selectedFiles);
+                    }}
+                    className="sr-only"
+                  />
+                  <label
+                    htmlFor="video-file-input"
+                    className="mt-4 inline-block cursor-pointer rounded-[var(--radius-md)] bg-primary px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-strong"
+                  >
+                    {isPreparingFiles ? "Preparando archivos…" : "Seleccionar videos y GPX"}
+                  </label>
+                </div>
+
+                {globalError && (
+                  <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
+                    {globalError}
+                  </p>
+                )}
+
+                {cellularNotices.length > 0 && (
+                  <p role="status" className="rounded-[var(--radius-md)] border border-warn/30 bg-warn-soft p-3 text-sm text-warn">
+                    {cellularNotices[0]}
+                  </p>
+                )}
+
+                {(videos.length > 0 || gpxDisplayName) && (
+                  <ul className="divide-y divide-line rounded-[var(--radius-lg)] border border-line">
+                    {videos.map((item) => {
+                      const pct =
+                        item.fileSizeBytes > 0
+                          ? Math.min(
+                              100,
+                              Math.round((item.bytesUploaded / item.fileSizeBytes) * 100),
+                            )
+                          : 0;
+                      return (
+                        <li key={item.id} className="space-y-2 px-4 py-3">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              <span className="text-lg" aria-hidden="true">
+                                🎥
+                              </span>
+                              <span className="font-medium text-ink">{item.filename}</span>
+                              <span className="text-sm text-ink-muted">
+                                {formatClock(item.durationSeconds)}
+                              </span>
+                            </div>
+                            {item.status === "uploaded" ? (
+                              tick
+                            ) : item.status === "uploading" ? (
+                              <div className="flex items-center gap-3">
+                                <span className="text-sm text-ink-muted">Subiendo… {pct} %</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handlePause(item.id)}
+                                  className="rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 py-1 text-xs font-medium text-ink hover:bg-surface-muted"
+                                >
+                                  Pausar
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void handleResume(item)}
+                                className="rounded-[var(--radius-md)] bg-primary px-3 py-1 text-xs font-medium text-white hover:bg-primary-strong"
+                              >
+                                Reanudar
+                              </button>
+                            )}
+                          </div>
+                          {item.status === "uploading" && (
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
+                              <div
+                                className="h-full bg-primary transition-all"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          )}
+                          {item.errorMessage && (
+                            <p className="text-xs text-warn">{item.errorMessage}</p>
+                          )}
+                        </li>
+                      );
+                    })}
+                    {gpxDisplayName && (
+                      <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <span className="text-lg" aria-hidden="true">
+                            📍
+                          </span>
+                          <span className="font-medium text-ink">{gpxDisplayName}</span>
+                          {gpxMatch === true && (
+                            <span className="text-sm text-ok">
+                              Coincide con la hora del video
+                            </span>
+                          )}
+                          {gpxMatch === false && (
+                            <span className="text-sm text-warn">
+                              La hora no coincide con la del video: se puede ajustar después
+                            </span>
+                          )}
+                        </div>
+                        {isSavingGps ? (
+                          <span className="text-sm text-ink-muted">Subiendo…</span>
+                        ) : (
+                          tick
+                        )}
+                      </li>
+                    )}
+                  </ul>
+                )}
+
+                <NoticeList notices={filesNotices} surveyId={surveyId} />
+
+                <WizardNav
+                  onBack={() => setStep(1)}
+                  onNext={() => setStep(3)}
+                  nextDisabled={!hasUploadedVideo || hasActiveUpload}
                 />
-              </div>
+              </>
+            )}
+
+            {step === 3 && (
+              <MilestonesStep
+                orgId={orgId}
+                surveyId={surveyId}
+                direction={direction}
+                gpsOffsetSeconds={Number.parseFloat(gpsOffsetInput) || 0}
+                gpxText={gpxText}
+                videoUrl={localVideoObjectUrl ?? initialPrimaryVideoUrl}
+                videoRecordedAtMs={videoRecordedAtMs}
+                primaryVideoId={referenceVideoId}
+                activeCalibration={activeCalibration}
+                onBack={() => setStep(2)}
+                onDone={async (saved) => {
+                  if (saved) await refreshProcessingState();
+                  setStep(4);
+                }}
+              />
+            )}
+
+            {step === 4 && (
+              <>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                    Paso 4 de 4 · Procesar
+                  </p>
+                  <h2 className="mt-1 text-lg font-semibold text-ink">
+                    Revisá y procesá
+                  </h2>
+                </div>
+                <ul className="space-y-2 rounded-[var(--radius-lg)] border border-line bg-surface-muted px-4 py-3 text-sm text-ink">
+                  <li>
+                    {routeLabel} · {direction} · {surveyDate || "sin fecha"}
+                  </li>
+                  <li>
+                    {uploadedVideos.length === 1
+                      ? `Video ${uploadedVideos[0].filename}`
+                      : `${uploadedVideos.length} videos`}{" "}
+                    ({formatClock(totalDuration)}) ·{" "}
+                    {gpxDisplayName ? `GPX ${gpxDisplayName}` : "sin GPX"}
+                  </li>
+                  <li>{milestonesSummary}</li>
+                </ul>
+                {globalError && (
+                  <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
+                    {globalError}
+                  </p>
+                )}
+                <WizardNav
+                  onBack={() => setStep(3)}
+                  onNext={() => void handleStartProcessing()}
+                  nextLabel={isStartingProcessing ? "Iniciando…" : "Procesar"}
+                  nextDisabled={!hasUploadedVideo || hasActiveUpload}
+                  busy={isStartingProcessing}
+                />
+              </>
+            )}
+          </section>
+          {runs.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                section === "wizard" ? router.push(`/relevamientos/${surveyId}?tab=resumen`) : setView("status")
+              }
+              className="text-sm font-medium text-primary hover:underline"
+            >
+              Ver el estado del análisis
+            </button>
+          )}
+        </div>
+      )}
+
+      {showMain && view === "status" && globalError && (
+        <p role="alert" className="rounded-[var(--radius-md)] bg-danger-soft p-3 text-sm text-danger">
+          {globalError}
+        </p>
+      )}
+
+      {(section === "all" || section === "tecnico") && (
+      <details
+        open={detailsOpen}
+        onToggle={(e) => setDetailsOpen(e.currentTarget.open)}
+        className="rounded-[var(--radius-lg)] border border-line bg-surface shadow-sm"
+      >
+        <summary className="cursor-pointer px-6 py-4 text-sm font-semibold text-ink-muted hover:text-ink">
+          Detalles técnicos
+        </summary>
+        <div className="space-y-6 border-t border-line px-6 py-5">
+          {videos.length > 0 && (
+            <div className="space-y-1 text-xs text-ink-muted">
+              <p className="font-semibold text-ink">Archivos de video</p>
+              {videos.map((v) => (
+                <p key={v.id}>
+                  {/* lenguaje: técnico */}
+                  {`Cap. ${v.chapterIndex} · ${v.filename} · SHA-256: ${v.sha256 ?? "pendiente de cálculo"}${
+                    v.width && v.height ? ` · ${v.width}×${v.height}` : ""
+                  }${v.codec ? ` · códec ${v.codec}` : ""}${
+                    v.recordedAt === undefined
+                      ? ""
+                      : v.recordedAt
+                        ? ` · grabado ${new Date(v.recordedAt).toISOString()}`
+                        : " · sin hora de grabación"
+                  }`}
+                </p>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <p className="text-xs font-semibold text-ink">GPS y sincronización</p>
+            <p className="text-xs text-ink">
+              {gpxDisplayName ? `GPX: ${gpxDisplayName}` : "Sin archivo GPX"} · Fuente de
+              ubicación: {gpsSource === "gpx" ? "GPX externo" : gpsSource === "gpmf" ? "GPS embebido en el video" : "sin GPS"}
+            </p>
+            <div className="flex flex-wrap items-end gap-3">
               <div>
-                <label
-                  htmlFor="q-min-bri"
-                  className="block text-[11px] font-medium text-[#526066]"
-                >
-                  Brillo mín. (0–255)
-                </label>
                 <input
-                  id="q-min-bri"
-                  type="number"
-                  step="1"
-                  value={minBrightnessMean}
-                  onChange={(e) => setMinBrightnessMean(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-2 py-1 text-xs"
+                  id="gps-file-input"
+                  type="file"
+                  accept=".gpx,application/gpx+xml,text/xml"
+                  disabled={isSavingGps}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    e.target.value = "";
+                    void handleGpsFileSelected(f);
+                  }}
+                  className="sr-only"
                 />
-              </div>
-              <div>
                 <label
-                  htmlFor="q-max-bri"
-                  className="block text-[11px] font-medium text-[#526066]"
+                  htmlFor="gps-file-input"
+                  className="inline-block cursor-pointer rounded-[var(--radius-md)] border border-primary bg-surface px-3 py-2 text-xs font-medium text-primary hover:bg-primary/5"
                 >
-                  Brillo máx. (0–255)
+                  {externalGpsPath ? "Reemplazar GPX" : "Subir GPX"}
                 </label>
-                <input
-                  id="q-max-bri"
-                  type="number"
-                  step="1"
-                  value={maxBrightnessMean}
-                  onChange={(e) => setMaxBrightnessMean(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-2 py-1 text-xs"
-                />
               </div>
-              <div>
-                <label
-                  htmlFor="q-over"
-                  className="block text-[11px] font-medium text-[#526066]"
-                >
-                  Sobreexp. máx. (0–1)
-                </label>
-                <input
-                  id="q-over"
-                  type="number"
-                  step="0.05"
-                  value={maxOverexposedRatio}
-                  onChange={(e) => setMaxOverexposedRatio(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-2 py-1 text-xs"
-                />
-              </div>
-              <div className="flex items-end">
+              <div className="flex items-end gap-2">
+                <div>
+                  <label
+                    htmlFor="gps-offset-input"
+                    className="block text-[11px] font-medium text-ink-muted"
+                  >
+                    Desfase video ↔ GPX (s)
+                  </label>
+                  <input
+                    id="gps-offset-input"
+                    type="number"
+                    step="0.5"
+                    value={gpsOffsetInput}
+                    onChange={(e) => setGpsOffsetInput(e.target.value)}
+                    className="w-28 rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1.5 text-xs"
+                  />
+                </div>
                 <button
                   type="button"
                   disabled={isSavingGps}
-                  onClick={() => void handleSaveQualityConfig()}
-                  className="w-full rounded-lg border border-[#C9C4B8] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#162328] hover:bg-[#EFECE4] disabled:opacity-50"
+                  onClick={() => void handleSaveGpsOffset()}
+                  className="rounded-[var(--radius-md)] border border-line-strong bg-surface-muted px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted disabled:opacity-50"
                 >
-                  Guardar umbrales
+                  Guardar desfase
                 </button>
               </div>
             </div>
-          )}
+            {gpsNotice && (
+              <p className="rounded-[var(--radius-md)] bg-ok-soft px-3 py-2 text-xs text-ok">
+                {gpsNotice}
+              </p>
+            )}
+
+            <div className="border-t border-line pt-3">
+              <button
+                type="button"
+                onClick={() => setShowQualitySettings((prev) => !prev)}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                {showQualitySettings
+                  ? "Ocultar umbrales de desenfoque y exposición"
+                  : "Configurar umbrales de desenfoque y exposición"}
+              </button>
+              {showQualitySettings && (
+                <div className="mt-3 grid gap-3 sm:grid-cols-5">
+                  {(
+                    [
+                      ["q-blur", "Laplaciano mín.", "1", minBlurVariance, setMinBlurVariance],
+                      ["q-min-bri", "Brillo mín. (0–255)", "1", minBrightnessMean, setMinBrightnessMean],
+                      ["q-max-bri", "Brillo máx. (0–255)", "1", maxBrightnessMean, setMaxBrightnessMean],
+                      ["q-over", "Sobreexp. máx. (0–1)", "0.05", maxOverexposedRatio, setMaxOverexposedRatio],
+                    ] as const
+                  ).map(([id, label, stepAttr, value, setter]) => (
+                    <div key={id}>
+                      <label htmlFor={id} className="block text-[11px] font-medium text-ink-muted">
+                        {label}
+                      </label>
+                      <input
+                        id={id}
+                        type="number"
+                        step={stepAttr}
+                        value={value}
+                        onChange={(e) => setter(e.target.value)}
+                        className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-2 py-1 text-xs"
+                      />
+                    </div>
+                  ))}
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      disabled={isSavingGps}
+                      onClick={() => void handleSaveQualityConfig()}
+                      className="w-full rounded-[var(--radius-md)] border border-line-strong bg-surface-muted px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted disabled:opacity-50"
+                    >
+                      Guardar umbrales
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <ChainageReferenceStep
+            orgId={orgId}
+            surveyId={surveyId}
+            surveyDirection={direction}
+            gpsOffsetSeconds={Number.parseFloat(gpsOffsetInput) || 0}
+            gpxText={gpxText}
+            videoUrl={localVideoObjectUrl ?? initialPrimaryVideoUrl}
+            videoFilename={
+              videos.find((v) => v.id === referenceVideoId)?.filename ?? null
+            }
+            videoRecordedAtMs={videoRecordedAtMs}
+            primaryVideoId={referenceVideoId}
+            existingCalibrations={calibrations}
+            defaultOpen={isAdmin}
+            onSaved={async () => {
+              await refreshProcessingState();
+            }}
+            onApplySuggestedOffset={(s) => setGpsOffsetInput(String(s))}
+          />
+
+          <ProcessingRunsPanel
+            surveyId={surveyId}
+            runs={runs}
+            jobs={jobs}
+            events={events}
+            derivatives={derivatives}
+            videos={videos.map((v) => ({
+              id: v.id,
+              chapterIndex: v.chapterIndex,
+              filename: v.filename,
+              sha256: v.sha256,
+            }))}
+            busyRunId={busyRunId}
+            onCancelRun={handleCancelRun}
+            onRetryRun={handleRetryRun}
+            onReprocessVideo={(videoId) => handleReprocessVideo(videoId)}
+          />
         </div>
-      </div>
-
-      <ChainageReferenceStep
-        orgId={orgId}
-        surveyId={surveyId}
-        surveyDirection={initialDirection}
-        gpsOffsetSeconds={Number.parseFloat(gpsOffsetInput) || 0}
-        gpxText={gpxText}
-        videoUrl={localVideoObjectUrl ?? initialPrimaryVideoUrl}
-        videoFilename={videos[0]?.filename ?? null}
-        videoRecordedAtMs={videoRecordedAtMs}
-        primaryVideoId={videos[0]?.id ?? null}
-        existingCalibrations={calibrations}
-        onSaved={async () => {
-          await refreshProcessingState();
-          router.refresh();
-        }}
-        onApplySuggestedOffset={(s) => setGpsOffsetInput(String(s))}
-      />
-
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
-        <div>
-          <h3 className="text-base font-semibold text-[#162328]">
-            Paso 3 · Iniciar procesamiento
-          </h3>
-          <p className="mt-1 text-xs text-[#526066]">
-            Encola el relevamiento en PostgreSQL para que el worker (Hito 1.2)
-            valide el archivo, calcule el SHA-256 inmutable y procese los
-            fotogramas.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => void handleStartProcessing()}
-          disabled={!hasUploadedVideo || hasActiveUpload || isStartingProcessing}
-          className="rounded-lg bg-[#0F3D4C] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#0B2E39] disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isStartingProcessing ? "Encolando..." : "Iniciar procesamiento"}
-        </button>
-      </div>
-
-      <ProcessingRunsPanel
-        surveyId={surveyId}
-        runs={runs}
-        jobs={jobs}
-        events={events}
-        derivatives={derivatives}
-        videos={videos.map((v) => ({
-          id: v.id,
-          chapterIndex: v.chapterIndex,
-          filename: v.filename,
-          sha256: v.sha256,
-        }))}
-        busyRunId={busyRunId}
-        onCancelRun={handleCancelRun}
-        onRetryRun={handleRetryRun}
-        onReprocessVideo={handleReprocessVideo}
-      />
+      </details>
+      )}
     </div>
+  );
+}
+
+function FileRow({
+  kind,
+  name,
+  size,
+  date,
+  href,
+  note = null,
+}: {
+  kind: string;
+  name: string;
+  size: number | null;
+  date: string | null;
+  href: string | null;
+  note?: string | null;
+}) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-ink-muted">{kind}</p>
+        <p className="truncate font-semibold text-ink">{name}</p>
+        <p className="num text-xs text-ink-muted">
+          {formatFileSize(size)} · {formatDate(date)}
+          {note ? ` · ${note}` : ""}
+        </p>
+      </div>
+      {href && (
+        <a href={href} download={name} aria-label={`Descargar ${name}`} className={buttonClass("secondary")}>
+          Descargar
+        </a>
+      )}
+    </li>
   );
 }

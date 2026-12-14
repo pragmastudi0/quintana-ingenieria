@@ -30,6 +30,8 @@ export interface MarkingWorkStatusRow {
 
 export const MARKING_TYPE_LABELS: Record<string, string> = {
   borde: "Línea de borde",
+  borde_izquierdo: "Borde izquierdo",
+  borde_derecho: "Borde derecho",
   eje: "Línea de eje",
   otras: "Otras marcas",
 };

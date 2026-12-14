@@ -41,6 +41,7 @@ Durante el desarrollo inicial todo corre en local contra **Supabase local** (Doc
   - `NEXT_PUBLIC_SUPABASE_URL`
   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
   - `NEXT_PUBLIC_MAP_STYLE_URL=https://tiles.openfreemap.org/styles/liberty`
+  - `SUPABASE_SERVICE_ROLE_KEY` (variable de servidor, **sin** prefijo `NEXT_PUBLIC_`): la usa únicamente el route handler `/api/reports/[id]/pdf` para guardar el PDF emitido en `survey-reports` y llamar a `emit_report` (auditoría C-01). Sin ella, emitir informes responde error 500.
   *(Nunca configurar `SUPABASE_SERVICE_ROLE_KEY` ni `DATABASE_URL` como `NEXT_PUBLIC_*`).*
 - [ ] En Supabase **Authentication → URL Configuration**, agregar la URL de Vercel en **Site URL** y **Redirect URLs**.
 - [ ] Verificar `/api/health`, login `/login` → `/panel`, acceso restringido `client_reader`, portal público `/verificar`, instalación PWA y subida TUS reanudable.

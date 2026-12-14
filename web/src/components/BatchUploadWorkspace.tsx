@@ -20,7 +20,6 @@ import {
   DEFAULT_CAMERA_MODEL,
   DEFAULT_PAVEMENT_MODEL_NAME,
   DEFAULT_PAVEMENT_MODEL_VERSION,
-  PILOT_WARNING_BANNER,
 } from "@/lib/domain";
 import { createClient } from "@/lib/supabase/client";
 import { getSupabaseEnv } from "@/lib/supabase/env";
@@ -34,8 +33,13 @@ import {
   formatDuration,
   readBrowserVideoMetadata,
   readMp4CreationTimeMs,
-  sanitizeFilename,
 } from "@/lib/video-files";
+import {
+  buildGpxStoragePath,
+  buildSurveyVideoInsert,
+  GPX_UPLOAD_OPTIONS,
+  SURVEY_VIDEO_UPLOADED_UPDATE,
+} from "@/lib/upload-rows";
 
 interface LoadedGpxFile extends BatchGpxMeta {
   file: File;
@@ -67,6 +71,8 @@ interface BatchUploadWorkspaceProps {
   orgId: string;
   orgName: string;
   routes: RouteOption[];
+  /** Auditoría A-03: crear rutas (catálogo) es exclusivo del admin. */
+  canCreateRoutes?: boolean;
 }
 
 const MATCH_BADGES: Record<PairMatchMethod, string> = {
@@ -99,9 +105,10 @@ export function BatchUploadWorkspace({
   orgId,
   orgName,
   routes,
+  canCreateRoutes = false,
 }: BatchUploadWorkspaceProps) {
   const [routeMode, setRouteMode] = useState<"existing" | "new">(
-    routes.length > 0 ? "existing" : "new",
+    routes.length > 0 || !canCreateRoutes ? "existing" : "new",
   );
   const [selectedRouteId, setSelectedRouteId] = useState(routes[0]?.id ?? "");
   const [newRouteCode, setNewRouteCode] = useState("");
@@ -241,7 +248,7 @@ export function BatchUploadWorkspace({
       }
 
       let routeId = selectedRouteId;
-      if (routeMode === "new") {
+      if (routeMode === "new" && canCreateRoutes) {
         const cleanCode = newRouteCode.trim().toUpperCase();
         const cleanName = newRouteName.trim();
         if (!cleanCode || !cleanName) {
@@ -305,11 +312,10 @@ export function BatchUploadWorkspace({
           let externalGpsPath: string | null = null;
           if (gpxItem) {
             updateRow(row.videoKey, { statusLabel: "Subiendo GPX…" });
-            const safeGpx = sanitizeFilename(gpxItem.filename);
-            externalGpsPath = `${orgId}/${survey.id}/${safeGpx}`;
+            externalGpsPath = buildGpxStoragePath(orgId, survey.id, gpxItem.filename);
             const { error: gpxUpErr } = await supabase.storage
               .from("survey-gps")
-              .upload(externalGpsPath, gpxItem.file, { upsert: true });
+              .upload(externalGpsPath, gpxItem.file, GPX_UPLOAD_OPTIONS);
             if (gpxUpErr) {
               throw new Error(`Error subiendo GPX: ${gpxUpErr.message}`);
             }
@@ -332,25 +338,21 @@ export function BatchUploadWorkspace({
             videoId,
             row.file.name,
           );
-          const { error: vidErr } = await supabase.from("survey_videos").insert({
-            id: videoId,
-            org_id: orgId,
-            survey_id: survey.id,
-            chapter_index: 1,
-            storage_bucket: "survey-videos",
-            storage_path: storagePath,
-            original_filename: row.file.name,
-            file_size_bytes: row.file.size,
-            mime_type: row.file.type || "video/mp4",
-            duration_seconds: row.meta.durationSeconds,
-            width: row.width,
-            height: row.height,
-            upload_status: "uploading",
-            uploaded_by: user.id,
-          });
+          const { error: vidErr } = await supabase.from("survey_videos").insert(
+            buildSurveyVideoInsert({
+              id: videoId,
+              orgId,
+              surveyId: survey.id,
+              chapterIndex: 1,
+              recordingGroupId: null,
+              storagePath,
+              file: row.file,
+              uploadedBy: user.id,
+            }),
+          );
           if (vidErr) throw new Error(vidErr.message);
 
-          updateRow(row.videoKey, { statusLabel: "Subiendo video por TUS…" });
+          updateRow(row.videoKey, { statusLabel: "Subiendo video…" });
           await new Promise<void>((resolve, reject) => {
             const handle = createResumableVideoUpload({
               file: row.file,
@@ -379,7 +381,7 @@ export function BatchUploadWorkspace({
 
           const { error: markUploadedErr } = await supabase
             .from("survey_videos")
-            .update({ upload_status: "uploaded" })
+            .update(SURVEY_VIDEO_UPLOADED_UPDATE)
             .eq("id", videoId);
           if (markUploadedErr) throw new Error(markUploadedErr.message);
 
@@ -468,7 +470,7 @@ export function BatchUploadWorkspace({
             });
           }
 
-          updateRow(row.videoKey, { statusLabel: "Encolando en worker…" });
+          updateRow(row.videoKey, { statusLabel: "Iniciando análisis…" });
           const { error: startErr } = await supabase.rpc(
             "start_survey_processing",
             {
@@ -483,7 +485,7 @@ export function BatchUploadWorkspace({
           updateRow(row.videoKey, {
             status: "done",
             progressPct: 100,
-            statusLabel: "Encolado en worker",
+            statusLabel: "Análisis iniciado",
             createdSurveyId: survey.id,
           });
         } catch (err) {
@@ -501,24 +503,21 @@ export function BatchUploadWorkspace({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE6DC] pb-4">
+      <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F3D4C]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-primary">
               Carga en lote ({orgName})
             </p>
-            <h1 className="mt-1 text-lg font-semibold text-[#162328]">
+            <h1 className="mt-1 text-lg font-semibold text-ink">
               Múltiples videos y archivos GPX
             </h1>
           </div>
-          <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
-            {PILOT_WARNING_BANNER}
-          </span>
         </div>
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2 md:grid-cols-4">
           <div className="sm:col-span-2">
-            <p className="text-xs font-semibold text-[#162328]">Ruta</p>
+            <p className="text-xs font-semibold text-ink">Ruta</p>
             <div className="mt-1.5 flex gap-3 text-xs">
               <label className="flex items-center gap-1.5">
                 <input
@@ -529,20 +528,22 @@ export function BatchUploadWorkspace({
                 />
                 Existente
               </label>
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="radio"
-                  checked={routeMode === "new"}
-                  onChange={() => setRouteMode("new")}
-                />
-                Nueva ruta
-              </label>
+              {canCreateRoutes && (
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="radio"
+                    checked={routeMode === "new"}
+                    onChange={() => setRouteMode("new")}
+                  />
+                  Nueva ruta
+                </label>
+              )}
             </div>
             {routeMode === "existing" ? (
               <select
                 value={selectedRouteId}
                 onChange={(e) => setSelectedRouteId(e.target.value)}
-                className="mt-2 w-full rounded-lg border border-[#C9C4B8] bg-white px-3 py-2 text-xs"
+                className="mt-2 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-3 py-2 text-xs"
               >
                 {routes.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -557,42 +558,42 @@ export function BatchUploadWorkspace({
                   placeholder="Código (RP34)"
                   value={newRouteCode}
                   onChange={(e) => setNewRouteCode(e.target.value)}
-                  className="rounded-lg border border-[#C9C4B8] px-2.5 py-1.5 text-xs"
+                  className="rounded-[var(--radius-md)] border border-line-strong px-2.5 py-1.5 text-xs"
                 />
                 <input
                   type="text"
                   placeholder="Nombre de ruta"
                   value={newRouteName}
                   onChange={(e) => setNewRouteName(e.target.value)}
-                  className="col-span-2 rounded-lg border border-[#C9C4B8] px-2.5 py-1.5 text-xs"
+                  className="col-span-2 rounded-[var(--radius-md)] border border-line-strong px-2.5 py-1.5 text-xs"
                 />
               </div>
             )}
           </div>
 
           <label className="block text-xs">
-            <span className="font-semibold text-[#162328]">Fecha</span>
+            <span className="font-semibold text-ink">Fecha</span>
             <input
               type="date"
               value={surveyDate}
               onChange={(e) => setSurveyDate(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-[#C9C4B8] px-2.5 py-2 text-xs"
+              className="mt-1.5 w-full rounded-[var(--radius-md)] border border-line-strong px-2.5 py-2 text-xs"
             />
           </label>
 
           <label className="block text-xs">
-            <span className="font-semibold text-[#162328]">Cámara</span>
+            <span className="font-semibold text-ink">Cámara</span>
             <input
               type="text"
               value={cameraModel}
               onChange={(e) => setCameraModel(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-[#C9C4B8] px-2.5 py-2 text-xs"
+              className="mt-1.5 w-full rounded-[var(--radius-md)] border border-line-strong px-2.5 py-2 text-xs"
             />
           </label>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-4 rounded-xl border border-[#E6E2D9] bg-[#FAF9F6] px-4 py-3 text-xs">
-          <label className="flex items-center gap-2 font-medium text-[#162328]">
+        <div className="mt-4 flex flex-wrap items-center gap-4 rounded-[var(--radius-lg)] border border-line bg-surface-muted px-4 py-3 text-xs">
+          <label className="flex items-center gap-2 font-medium text-ink">
             <input
               type="checkbox"
               checked={sameDirectionForAll}
@@ -608,7 +609,7 @@ export function BatchUploadWorkspace({
               onChange={(e) =>
                 setGlobalDirection(e.target.value as ChainageDirection)
               }
-              className="rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1 text-xs"
+              className="rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1 text-xs"
             >
               <option value="ascendente">Ascendente (+km)</option>
               <option value="descendente">Descendente (-km)</option>
@@ -622,12 +623,12 @@ export function BatchUploadWorkspace({
             e.preventDefault();
             void handleFilesPicked(Array.from(e.dataTransfer.files));
           }}
-          className="mt-4 rounded-xl border-2 border-dashed border-[#C9C4B8] bg-[#FAF9F6] p-6 text-center"
+          className="mt-4 rounded-[var(--radius-lg)] border-2 border-dashed border-line-strong bg-surface-muted p-6 text-center"
         >
-          <p className="text-sm font-medium text-[#162328]">
+          <p className="text-sm font-medium text-ink">
             Seleccioná todos tus videos (.mp4 / .mov) y archivos .gpx juntos
           </p>
-          <p className="mt-1 text-xs text-[#526066]">
+          <p className="mt-1 text-xs text-ink-muted">
             Se emparejan automáticamente por horario de grabación o por orden de
             nombre. Siempre podés corregir cada par abajo antes de confirmar.
           </p>
@@ -645,7 +646,7 @@ export function BatchUploadWorkspace({
           />
           <label
             htmlFor="batch-files-input"
-            className="mt-3 inline-block cursor-pointer rounded-lg bg-[#0F3D4C] px-4 py-2 text-xs font-medium text-white hover:bg-[#0B2E39]"
+            className="mt-3 inline-block cursor-pointer rounded-[var(--radius-md)] bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary-strong"
           >
             {isReadingFiles
               ? "Leyendo metadatos..."
@@ -654,15 +655,15 @@ export function BatchUploadWorkspace({
         </div>
 
         {globalError && (
-          <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-xs text-red-700">
+          <p role="alert" className="mt-4 rounded-[var(--radius-md)] bg-danger-soft p-3 text-xs text-danger">
             {globalError}
           </p>
         )}
       </section>
 
       {rows.length > 0 && (
-        <section className="space-y-4 rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-[#0F3D4C]">
+        <section className="space-y-4 rounded-[var(--radius-lg)] border border-line bg-surface p-6 shadow-sm">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-primary">
             Emparejamiento y mojones por par ({rows.length})
           </h2>
 
@@ -674,31 +675,31 @@ export function BatchUploadWorkspace({
               return (
                 <div
                   key={row.videoKey}
-                  className="space-y-3 rounded-xl border border-[#E3DFD6] bg-[#FAF9F6] p-4 text-xs"
+                  className="space-y-3 rounded-[var(--radius-lg)] border border-line bg-surface-muted p-4 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-semibold text-[#162328]">
+                      <span className="font-semibold text-ink">
                         #{idx + 1} · {row.file.name}
                       </span>{" "}
-                      <span className="text-[#526066]">
+                      <span className="text-ink-muted">
                         ({formatBytes(row.file.size)} ·{" "}
                         {formatDuration(row.meta.durationSeconds)})
                       </span>
-                      <p className="text-[11px] text-[#526066]">
+                      <p className="text-[11px] text-ink-muted">
                         {row.meta.recordedAtMs !== null
                           ? `Hora grabada: ${new Date(row.meta.recordedAtMs).toISOString()}`
                           : "Sin hora de grabación embebida (emparejado por nombre o manual)"}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="rounded-full border border-[#C9C4B8] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#0F3D4C]">
+                      <span className="rounded-full border border-line-strong bg-surface px-2.5 py-0.5 text-[11px] font-medium text-primary">
                         {MATCH_BADGES[row.matchMethod]}
                       </span>
                       {row.createdSurveyId && (
                         <Link
                           href={`/relevamientos/${row.createdSurveyId}`}
-                          className="rounded-lg bg-[#0F3D4C] px-2.5 py-1 text-[11px] font-medium text-white"
+                          className="rounded-[var(--radius-md)] bg-primary px-2.5 py-1 text-[11px] font-medium text-white"
                         >
                           Ver relevamiento →
                         </Link>
@@ -708,7 +709,7 @@ export function BatchUploadWorkspace({
 
                   <div className="grid gap-3 md:grid-cols-2">
                     <label className="block">
-                      <span className="font-medium text-[#162328]">
+                      <span className="font-medium text-ink">
                         GPX asignado
                       </span>
                       <select
@@ -721,7 +722,7 @@ export function BatchUploadWorkspace({
                             matchMethod: e.target.value ? "manual" : "none",
                           })
                         }
-                        className="mt-1 w-full rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs"
+                        className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1.5 text-xs"
                       >
                         <option value="">(Sin GPX — 1 fotograma/s)</option>
                         {gpxFiles.map((g) => (
@@ -733,7 +734,7 @@ export function BatchUploadWorkspace({
                     </label>
 
                     <label className="block">
-                      <span className="font-medium text-[#162328]">Sentido</span>
+                      <span className="font-medium text-ink">Sentido</span>
                       <select
                         value={effectiveDir}
                         disabled={
@@ -746,7 +747,7 @@ export function BatchUploadWorkspace({
                             direction: e.target.value as ChainageDirection,
                           })
                         }
-                        className="mt-1 w-full rounded-lg border border-[#C9C4B8] bg-white px-2.5 py-1.5 text-xs disabled:opacity-60"
+                        className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-2.5 py-1.5 text-xs disabled:opacity-60"
                       >
                         <option value="ascendente">Ascendente</option>
                         <option value="descendente">Descendente</option>
@@ -755,8 +756,8 @@ export function BatchUploadWorkspace({
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-lg border border-[#E3DFD6] bg-white p-3">
-                      <p className="font-semibold text-[#162328]">
+                    <div className="rounded-[var(--radius-md)] border border-line bg-surface p-3">
+                      <p className="font-semibold text-ink">
                         Mojón A (opcional)
                       </p>
                       <div className="mt-2 grid grid-cols-3 gap-2">
@@ -768,7 +769,7 @@ export function BatchUploadWorkspace({
                           onChange={(e) =>
                             updateRow(row.videoKey, { kmA: e.target.value })
                           }
-                          className="rounded border border-[#C9C4B8] px-2 py-1 text-xs"
+                          className="rounded border border-line-strong px-2 py-1 text-xs"
                         />
                         <input
                           type="text"
@@ -778,7 +779,7 @@ export function BatchUploadWorkspace({
                           onChange={(e) =>
                             updateRow(row.videoKey, { mmssA: e.target.value })
                           }
-                          className="rounded border border-[#C9C4B8] px-2 py-1 text-xs"
+                          className="rounded border border-line-strong px-2 py-1 text-xs"
                         />
                         <input
                           type="number"
@@ -788,13 +789,13 @@ export function BatchUploadWorkspace({
                           onChange={(e) =>
                             updateRow(row.videoKey, { aheadA: e.target.value })
                           }
-                          className="rounded border border-[#C9C4B8] px-2 py-1 text-xs"
+                          className="rounded border border-line-strong px-2 py-1 text-xs"
                         />
                       </div>
                     </div>
 
-                    <div className="rounded-lg border border-[#E3DFD6] bg-white p-3">
-                      <p className="font-semibold text-[#162328]">
+                    <div className="rounded-[var(--radius-md)] border border-line bg-surface p-3">
+                      <p className="font-semibold text-ink">
                         Mojón B (opcional — mejora precisión)
                       </p>
                       <div className="mt-2 grid grid-cols-3 gap-2">
@@ -806,7 +807,7 @@ export function BatchUploadWorkspace({
                           onChange={(e) =>
                             updateRow(row.videoKey, { kmB: e.target.value })
                           }
-                          className="rounded border border-[#C9C4B8] px-2 py-1 text-xs"
+                          className="rounded border border-line-strong px-2 py-1 text-xs"
                         />
                         <input
                           type="text"
@@ -816,7 +817,7 @@ export function BatchUploadWorkspace({
                           onChange={(e) =>
                             updateRow(row.videoKey, { mmssB: e.target.value })
                           }
-                          className="rounded border border-[#C9C4B8] px-2 py-1 text-xs"
+                          className="rounded border border-line-strong px-2 py-1 text-xs"
                         />
                         <input
                           type="number"
@@ -826,7 +827,7 @@ export function BatchUploadWorkspace({
                           onChange={(e) =>
                             updateRow(row.videoKey, { aheadB: e.target.value })
                           }
-                          className="rounded border border-[#C9C4B8] px-2 py-1 text-xs"
+                          className="rounded border border-line-strong px-2 py-1 text-xs"
                         />
                       </div>
                     </div>
@@ -834,18 +835,18 @@ export function BatchUploadWorkspace({
 
                   {row.status !== "pending" && (
                     <div className="space-y-1">
-                      <div className="flex justify-between text-[11px] text-[#526066]">
+                      <div className="flex justify-between text-[11px] text-ink-muted">
                         <span>{row.statusLabel}</span>
                         <span>{row.progressPct}%</span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E3DFD6]">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
                         <div
                           className={`h-full transition-all ${
                             row.status === "done"
-                              ? "bg-emerald-600"
+                              ? "bg-ok"
                               : row.status === "error"
-                                ? "bg-red-600"
-                                : "bg-[#0F3D4C]"
+                                ? "bg-danger"
+                                : "bg-primary"
                           }`}
                           style={{ width: `${row.progressPct}%` }}
                         />
@@ -857,14 +858,14 @@ export function BatchUploadWorkspace({
             })}
           </div>
 
-          <div className="rounded-xl border border-[#D8D3C8] bg-[#FAF9F6] p-4 text-xs">
-            <p className="font-semibold text-[#162328]">
+          <div className="rounded-[var(--radius-lg)] border border-line bg-surface-muted p-4 text-xs">
+            <p className="font-semibold text-ink">
               Resumen antes de procesar ({rows.length} relevamientos)
             </p>
             <div className="mt-2 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-[#DFDBD2] text-[#526066]">
+                  <tr className="border-b border-line text-ink-muted">
                     <th className="py-1.5 pr-3">#</th>
                     <th className="py-1.5 pr-3">Video</th>
                     <th className="py-1.5 pr-3">GPX</th>
@@ -878,7 +879,7 @@ export function BatchUploadWorkspace({
                     const hasA = Boolean(r.kmA.trim() && r.mmssA.trim());
                     const hasB = Boolean(r.kmB.trim() && r.mmssB.trim());
                     return (
-                      <tr key={r.videoKey} className="border-b border-[#ECE8DF]">
+                      <tr key={r.videoKey} className="border-b border-line">
                         <td className="py-1.5 pr-3">{i + 1}</td>
                         <td className="py-1.5 pr-3 font-medium">{r.file.name}</td>
                         <td className="py-1.5 pr-3">
@@ -906,10 +907,10 @@ export function BatchUploadWorkspace({
                 type="button"
                 disabled={isProcessingBatch || isReadingFiles}
                 onClick={() => void handleStartBatch()}
-                className="rounded-lg bg-[#0F3D4C] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#0B2E39] disabled:opacity-50"
+                className="rounded-[var(--radius-md)] bg-primary px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-strong disabled:opacity-50"
               >
                 {isProcessingBatch
-                  ? "Subiendo y encolando lote..."
+                  ? "Subiendo e iniciando el análisis…"
                   : "Subir y procesar lote"}
               </button>
             </div>

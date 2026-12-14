@@ -1,6 +1,3 @@
-export const PILOT_WARNING_BANNER =
-  "Modelo en prueba – resultados no validados";
-
 export const SIMULATED_RESULT_BANNER =
   "Resultado simulado – no es una detección real";
 
@@ -16,11 +13,11 @@ export const DEFAULT_PAVEMENT_MODEL_VERSION = "0.1.0-rdd2022";
 export const PROCESSING_STATUS_LABELS: Record<string, string> = {
   video_recibido: "Video recibido",
   archivo_validado: "Archivo validado",
-  en_cola: "En cola",
+  en_cola: "En espera",
   procesando: "Procesando",
   analisis_geoespacial: "Análisis geoespacial",
-  revision_pendiente: "Revisión pendiente",
-  finalizado: "Finalizado",
+  revision_pendiente: "Listo para revisar",
+  finalizado: "Terminado",
   error_recuperable: "Error recuperable",
   error_no_recuperable: "Error no recuperable",
   cancelado: "Cancelado",
@@ -62,3 +59,4 @@ export function formatChainageLabel(
   const formatted = km.toFixed(3).replace(".", ",");
   return isEstimated ? `km ${formatted} (estimada)` : `km ${formatted}`;
 }
+

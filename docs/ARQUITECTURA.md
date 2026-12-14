@@ -9,7 +9,7 @@ Este documento describe la arquitectura vigente del sistema tal como opera hoy.
 ```text
 /
 ├── web/          # Aplicación web Next.js (App Router + React + TypeScript + Tailwind + PWA + MapLibre + pdf-lib)
-├── worker/       # Worker independiente en Python 3.12 dentro de Docker (FFmpeg, OpenCV, ONNX Runtime)
+├── worker/       # Worker independiente en Python (3.12 en Docker; en local `uv` acepta ≥ 3.12) con FFmpeg, OpenCV y ONNX Runtime
 ├── supabase/     # Configuración Supabase CLI, migraciones PostgreSQL + PostGIS + RLS, tests pgTAP y seed local
 ├── training/     # Notebook de entrenamiento RF-DETR en Google Colab
 ├── scripts/      # Runners locales (dev-local.sh, run-worker-docker.sh), preparación RDD2022, evaluación y E2E
@@ -28,7 +28,7 @@ Este documento describe la arquitectura vigente del sistema tal como opera hoy.
   - En nube (ver [PENDIENTES_NUBE.md](PENDIENTES_NUBE.md)): región **São Paulo (`sa-east-1`)** para minimizar latencia de subida desde Córdoba.
   - PostgreSQL + **PostGIS** (`EPSG:4326`), migraciones versionadas y tests de base de datos con **pgTAP** (`supabase test db`, `204/204` PASS).
   - Autenticación por email/contraseña (Supabase Auth) y **Row Level Security (RLS)** en todas las tablas de negocio, aisladas por `org_id`.
-- **Procesamiento pesado (`/worker`):** Python 3.12 en Docker (`FFmpeg`, `OpenCV`, `ONNX Runtime`).
+- **Procesamiento pesado (`/worker`):** Python 3.12 en Docker (`python:3.12-slim`, con `FFmpeg`, `OpenCV` y `ONNX Runtime`). En local, `pyproject.toml` pide `>=3.12` y la compuerta corre con el Python que tenga `uv` (hoy 3.14). FFmpeg de Debian es GPL: ver `DECISIONES.md`.
   - Corre actualmente en **CPU local** (`host.docker.internal:54521` / `54522` mediante `extra_hosts: ["host.docker.internal:host-gateway"]`).
   - GPU bajo demanda elegida para nube: **Modal (NVIDIA L4)** con escalado a cero.
   - Utiliza `SUPABASE_SERVICE_ROLE_KEY` y `DATABASE_URL` (nunca llegan al navegador).
@@ -39,10 +39,10 @@ Este documento describe la arquitectura vigente del sistema tal como opera hoy.
 ## 3. Reglas no negociables de producto, integridad y privacidad
 
 1. **IA propone, profesional valida:** Toda detección automática se guarda en `observations` (inmutable, solo inserción). La validación humana (`Confirmar`, `Corregir`, `Rechazar`) se guarda en tabla aparte (`observation_validations`, también append-only) con autor, fecha, decisión, clase/severidad corregida y nota técnica. La vista `observations_with_status` expone «Detectado por IA» o la última validación.
-2. **Originales inmutables:** El worker calcula y registra el `SHA-256` en streaming de cada video en `survey_videos`. Triggers SQL impiden borrar o alterar originales o sus hashes; ningún proceso automático borra o modifica videos originales.
+2. **Originales inmutables:** El worker calcula y registra el `SHA-256` de cada video en `survey_videos` (solo service_role puede escribir `sha256` y los metadatos del análisis). Un trigger impide borrar la fila del original, cambiar su ruta, nombre o tamaño, reescribir el `sha256` una vez registrado y mover un video ya subido a otro relevamiento, organización o capítulo. En Storage no hay política de UPDATE ni de DELETE para usuarios: un original subido no se puede sobrescribir ni borrar desde la web (los PDF emitidos los escribe solo el servidor con service_role). Límites: service_role (worker y servidor) puede borrar objetos de Storage, y un superusuario de la base puede desactivar los triggers.
 3. **Trazabilidad completa:** Cada observación referencia `video_id`, `frame_id`, `observed_at`, `model_name`, `model_version`, `confidence`, posición (`geom`) y estado de validación. Al recalibrar mojones se versiona `frame_chainage_versions` sin mutar `observations`.
 4. **Límites técnicos explícitos:** La interfaz y cada informe PDF declaran que el sistema **no mide profundidad de baches, IRI ni retrorreflexión reglamentaria (EN 1436)**; el estado de la demarcación es una estimación visual.
-5. **Aviso de piloto y aislamiento de simulaciones:** La UI muestra *«Modelo en prueba – resultados no validados»*. Las corridas del `MockDetector` (`model_name = 'mock'`) se marcan con `is_simulated = true` y `license_status = 'simulated'`, llevan banner propio y nunca se mezclan con detecciones reales.
+5. **Aviso de piloto y aislamiento de simulaciones:** Las corridas del `MockDetector` (`model_name = 'mock'`) se marcan con `is_simulated = true` y `license_status = 'simulated'`, llevan banner propio y nunca se mezclan con detecciones reales.
 6. **Bloqueo legal (`internal_review`) y privacidad:** Los modelos entrenados con RDD2022 (`CC BY-SA 4.0`) se cargan con `license_status = 'internal_review'` y bloquean `emit_report` (junto con las corridas simuladas) hasta aprobación administrativa (`set_run_license_status`). El rol `client_reader` únicamente ve informes compartidos vía `report_shares`, y la verificación pública `/verificar` (`verify_evidence_hash`) confirma existencia, tipo y fecha sin exponer coordenadas, rutas, organización ni contenido.
 
 ---
@@ -83,7 +83,7 @@ Validación (validate_video)
                       │
                       ▼
                Detección + Pintura + Agrupamiento + Ubicación (detect_defects)
-                 ├─ Pavimento: OnnxDetector (RF-DETR ONNX / legacy) o fallback MockDetector
+                 ├─ Pavimento: OnnxDetector (RF-DETR ONNX), fijo por corrida (sin caída al simulado)
                  ├─ Pintura: ClassicPaintSegmenter por defecto (o OnnxPaintSegmenter si MODEL_PATH_PAINT)
                  │    └─ Persiste máscaras zlib y porcentajes en frame_paint_metrics
                  ├─ Agrupamiento: une detecciones consecutivas (≤ 12 m / ≤ 2 frames / ≤ 5.000 ms)
@@ -109,7 +109,7 @@ El GPX y el video se descargan una única vez por corrida al caché local del wo
 - **Modelo real preferido:** **RF-DETR** (Apache 2.0) exportado a ONNX (`MODEL_PATH` + `MODEL_METADATA_PATH`). Prohibido Ultralytics YOLO o librerías AGPL sin aprobación expresa.
 - **Formato RF-DETR soportado:** 2 salidas (`dets` `[1, Q, 4]` en `cxcywh` normalizado + `labels` `[1, Q, C]` logits con `sigmoid` y normalización ImageNet), además de compatibilidad con formato legacy `[1, N, 6]`.
 - **Mapeo de clases (`class_index_offset = 0`):** el primer modelo (`rfdetr-small-rdd2022`, `0.1.0-rdd2022`) predice las 4 clases de RDD2022 (`D00` fisura longitudinal, `D10` fisura transversal, `D20` piel de cocodrilo, `D40` bache) directamente desde el índice `0` (`class_index_offset = 0`). La clase `parche` queda fuera del primer detector automático por escasez de etiquetas en RDD2022, pero está disponible en `indicator_classes` para reclasificación humana y armado de dataset propio de Córdoba.
-- **Estado legal:** marcado con `license_status = 'internal_review'` hasta resolución legal de RDD2022 (`CC BY-SA 4.0`). Si falta `MODEL_PATH`, hace fallback a `MockDetector` y avisa en UI/corrida.
+- **Estado legal:** marcado con `license_status = 'internal_review'` hasta resolución legal de RDD2022 (`CC BY-SA 4.0`). El detector queda fijo por corrida: si falta `MODEL_PATH` o el nombre/versión de sus metadatos no coincide con `processing_runs.model_name/model_version`, el trabajo falla como error no recuperable y nunca cae a `MockDetector` (auditoría M-13). `MockDetector` solo corre en corridas creadas explícitamente con modelo `mock`.
 
 ### 5.2 Segmentador de pintura (`ClassicPaintSegmenter` por defecto)
 - **`ClassicPaintSegmenter` (`classic_color_threshold` v1.0.0):** activo por defecto en `detect_defects` (`is_simulated = false`, `license_status = 'verified'`). Aplica ROI trapezoidal configurable, mejora de contraste CLAHE/Top-Hat horizontal-vertical, umbrales adaptativos en espacios **HSV y Lab** para pintura blanca y amarilla, morfología y separación en `borde`, `eje` y `otras`.
@@ -138,14 +138,14 @@ Todas en [`supabase/migrations/`](../supabase/migrations/):
 13. [`20261209100000_det_real_verify_privacy_and_internal_review.sql`](../supabase/migrations/20261209100000_det_real_verify_privacy_and_internal_review.sql) — Privacidad estricta de `/verificar`, bloqueo `internal_review` y `set_run_license_status`.
 14. [`20261209110000_reference_milestones_and_derivatives.sql`](../supabase/migrations/20261209110000_reference_milestones_and_derivatives.sql) — Calibración por mojones de referencia, `frame_chainage_versions`, `video_derivatives` y `survey-derivatives`.
 
-### 6.2 Tablas y vistas principales (24 tablas y 3 vistas)
+### 6.2 Tablas y vistas principales (27 tablas y 3 vistas)
 
 | Dominio | Tablas | Propósito |
 | --- | --- | --- |
 | **Multi-tenant y catálogo** | `organizations`, `organization_members`, `indicator_classes` | Aislamiento por organización, roles (`admin`, `validator`, `operator`, `viewer`, `client_reader`) y catálogo extensible de 6 clases. |
 | **Rutas y referencia lineal** | `routes`, `route_milestones` | Catálogo de rutas, geometría de eje `axis_geom` (GeoJSON/KML/GPX) y mojones conocidos sobre la ruta. |
 | **Relevamientos, videos y calibración** | `surveys`, `survey_videos`, `survey_chainage_calibrations`, `survey_reference_milestones`, `video_derivatives` | Relevamientos, capítulos originales inmutables (`sha256`), calibraciones versionadas (`v1`, `v2`…), mojones A/B con captura y copias rotuladas 1080p. |
-| **Cola y fotogramas** | `processing_runs`, `processing_jobs`, `processing_events`, `video_frames`, `frame_chainage_versions` | Corridas, cola transaccional por tramos, log de eventos, fotogramas extraídos e historial versionado de progresivas por fotograma. |
+| **Cola y fotogramas** | `processing_runs`, `processing_jobs`, `processing_events`, `video_frames`, `frame_chainage_versions`, `frame_detections` | Corridas, cola transaccional por tramos, log de eventos (incluye los cambios de licencia con quién, cuándo y por qué), fotogramas extraídos, historial versionado de progresivas por fotograma y detecciones crudas por fotograma que se agrupan al cerrar la corrida. |
 | **Detecciones y validaciones** | `observations`, `observation_validations` | Detecciones automáticas inmutables y validaciones profesionales append-only. |
 | **Pintura** | `frame_paint_metrics`, `paint_segment_aggregates` | Métricas de continuidad visual por fotograma (máscaras comprimidas `zlib`) y agregación en tramos de 100 m. |
 | **Demarcación y garantías** | `marking_works`, `survey_marking_works` | Obras de pintura, fechas de garantía y vinculación automática con relevamientos coincidentes. |

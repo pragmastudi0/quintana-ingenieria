@@ -1,0 +1,9 @@
+{
+  "_nota": "Medidas estimadas de apoyo. La escala sale del ancho de carril entre las dos líneas de demarcación detectadas en el mismo fotograma (plano de la calzada). Si no hay dos líneas confiables, no se muestra ninguna medida. Nunca se estima profundidad ni ancho de fisura.",
+  "ancho_carril_m": 3.5,
+  "incertidumbre_ancho_carril_m": 0.25,
+  "campo_visual_horizontal_grados": 70,
+  "incertidumbre_campo_visual_pct": 10,
+  "filas_minimas_con_ambas_lineas": 6,
+  "error_maximo_ajuste_px": 1.5
+}

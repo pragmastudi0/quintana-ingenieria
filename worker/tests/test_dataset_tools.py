@@ -8,6 +8,7 @@ from uuid import uuid4
 import numpy as np
 import onnx
 import psycopg
+import pytest
 from onnx import TensorProto, helper
 
 from vial_worker.dataset_tools import (
@@ -23,11 +24,10 @@ from vial_worker.dataset_tools import (
     split_by_route_segment,
 )
 
-DEFAULT_DB_URL = "postgresql://postgres:postgres@127.0.0.1:54522/postgres"
-
-
-def _db_url() -> str:
-    return os.environ.get("DATABASE_URL") or DEFAULT_DB_URL
+DATABASE_URL = os.environ.get("DATABASE_URL")
+requires_db = pytest.mark.skipif(
+    not DATABASE_URL, reason="requiere DATABASE_URL (la compuerta lo define)"
+)
 
 
 def test_select_diverse_frames_filters_near_distance_and_similar_images() -> None:
@@ -172,7 +172,7 @@ def test_coco_export_import_roundtrip_is_lossless(tmp_path: Path) -> None:
     assert restored[0] == items[0]
 
 
-def test_pavement_and_paint_metrics_on_known_cases_and_db_persistence(tmp_path: Path) -> None:
+def _known_pavement_case() -> tuple[dict, dict]:
     # Caso conocido de detección: 2 GT en D00 (1 TP, 1 FP, 1 FN) -> P=0.5, R=0.5
     gt_boxes = {
         "img1.jpg": [
@@ -186,6 +186,11 @@ def test_pavement_and_paint_metrics_on_known_cases_and_db_persistence(tmp_path: 
             {"class_code": "D00", "confidence": 0.6, "x": 300.0, "y": 300.0, "w": 30.0, "h": 30.0},
         ]
     }
+    return gt_boxes, pred_boxes
+
+
+def test_pavement_and_paint_metrics_on_known_cases() -> None:
+    gt_boxes, pred_boxes = _known_pavement_case()
     pav = compute_pavement_metrics(gt_boxes, pred_boxes, classes=("D00",), iou_threshold=0.5)
     assert pav["per_class"]["D00"]["tp"] == 1
     assert pav["per_class"]["D00"]["fp"] == 1
@@ -201,6 +206,12 @@ def test_pavement_and_paint_metrics_on_known_cases_and_db_persistence(tmp_path: 
     paint_res = compute_paint_iou([gt_mask], [pred_mask], class_ids=(1, 2, 3))
     assert paint_res["per_class_iou"]["borde"] == 0.5
     assert paint_res["mIoU"] == 0.5
+
+
+@requires_db
+def test_dataset_version_and_model_evaluation_db_persistence(tmp_path: Path) -> None:
+    gt_boxes, pred_boxes = _known_pavement_case()
+    pav = compute_pavement_metrics(gt_boxes, pred_boxes, classes=("D00",), iou_threshold=0.5)
 
     # Persistencia real en dataset_versions + model_evaluations + ONNX diminuto
     onnx_path = tmp_path / "det.onnx"
@@ -228,6 +239,7 @@ def test_pavement_and_paint_metrics_on_known_cases_and_db_persistence(tmp_path: 
                 "model_version": "0.1.0",
                 "license": "Apache-2.0",
                 "classes": ["D00", "D10", "D20", "D40"],
+                "class_index_offset": 0,
                 "confidence_threshold": 0.5,
                 "input_size": [64, 64],
             }
@@ -235,7 +247,8 @@ def test_pavement_and_paint_metrics_on_known_cases_and_db_persistence(tmp_path: 
         encoding="utf-8",
     )
 
-    db_url = _db_url()
+    assert DATABASE_URL is not None
+    db_url = DATABASE_URL
     org_id = uuid4()
     try:
         with psycopg.connect(db_url) as conn:

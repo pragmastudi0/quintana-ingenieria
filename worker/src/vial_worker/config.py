@@ -1,4 +1,6 @@
-from pydantic import Field, SecretStr
+from typing import Any
+
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -41,9 +43,22 @@ class WorkerSettings(BaseSettings):
     model_path: str | None = None
     model_metadata_path: str | None = None
     model_confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    @field_validator("model_confidence_threshold", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, value: Any) -> Any:
+        if isinstance(value, str) and value.strip() == "":
+            return None
+        return value
     group_max_distance_meters: float = Field(default=12.0, ge=0.0)
     group_max_frame_gap: int = Field(default=2, ge=0)
     group_max_time_gap_ms: int = Field(default=5000, ge=0)
+    # Auditoría A-07: largo máximo de una observación agrupada, medido desde su primer cuadro.
+    group_max_length_meters: float = Field(default=25.0, gt=0.0)
+
+    # Auditoría M-09: recolector de caché local por antigüedad y tamaño.
+    cache_max_bytes: int = Field(default=50 * 1024**3, gt=0)
+    cache_max_age_hours: float = Field(default=72.0, gt=0.0)
 
     # Referencia lineal y fuera de ruta (Hito 2.1)
     off_route_threshold_m: float = Field(default=30.0, gt=0.0)

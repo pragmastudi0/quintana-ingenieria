@@ -222,13 +222,13 @@ export function ProcessingRunsPanel({
   const videoMap = new Map(videos.map((v) => [v.id, v]));
 
   return (
-    <div className="rounded-2xl border border-[#DFDBD2] bg-white p-6 shadow-sm">
+    <div className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-[#0F3D4C]">
+        <h3 className="text-sm font-semibold uppercase tracking-wider text-primary">
           Corridas de procesamiento ({runs.length})
         </h3>
         {isAnyRunActive(runs, jobs) && (
-          <span className="text-xs font-medium text-[#0F3D4C]">
+          <span className="text-xs font-medium text-primary">
             Actualizando estado automáticamente…
           </span>
         )}
@@ -272,20 +272,20 @@ export function ProcessingRunsPanel({
 
           const statusBadgeClass =
             run.status === "paso_no_implementado"
-              ? "bg-amber-100 text-amber-900 border border-amber-300"
+              ? "bg-warn-soft text-warn border border-warn/30"
               : run.status === "error_recuperable" || isNonRecoverable
-                ? "bg-red-100 text-red-900 border border-red-300"
-                : "bg-[#0F3D4C] text-white";
+                ? "bg-danger-soft text-danger border border-danger/30"
+                : "bg-primary text-white";
 
           return (
             <div
               key={run.id}
-              className="space-y-3 rounded-xl border border-[#E3DFD6] bg-[#FAF9F6] p-4"
+              className="space-y-3 rounded-[var(--radius-lg)] border border-line bg-surface-muted p-4"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-[#162328]">
+                    <span className="font-semibold text-ink">
                       {video
                         ? `Cap. ${video.chapterIndex} · ${video.filename}`
                         : `Corrida ${run.id.slice(0, 8)}`}
@@ -296,32 +296,32 @@ export function ProcessingRunsPanel({
                       {PROCESSING_STATUS_LABELS[run.status] ?? run.status}
                     </span>
                     {(run.is_simulated || run.model_name === "mock") && (
-                      <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+                      <span className="rounded-full border border-warn/30 bg-warn-soft px-2.5 py-0.5 text-xs font-medium text-warn">
                         {SIMULATED_RESULT_BANNER}
                       </span>
                     )}
                     {run.license_status === "internal_review" && (
-                      <span className="rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-800">
+                      <span className="rounded-full border border-line bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-ink">
                         Interno – licencia en revisión
                       </span>
                     )}
                   </div>
 
-                  <p className="mt-1 text-xs text-[#526066]">
+                  <p className="mt-1 text-xs text-ink-muted">
                     Modelo: <code>{run.model_name}</code> v{run.model_version} ·{" "}
                     Umbral:{" "}
                     <strong>
                       {quality?.confidence_threshold !== null &&
                       quality?.confidence_threshold !== undefined
                         ? Number(quality.confidence_threshold).toFixed(2)
-                        : "—"}
+                        : "se registra al empezar a analizar"}
                     </strong>{" "}
                     · Licencia: <code>{run.license_status}</code> · Pipeline v
                     {run.pipeline_version} · SHA-256:{" "}
                     <span title={video?.sha256 ?? "Pendiente"}>
                       {video?.sha256
                         ? `${video.sha256.slice(0, 16)}…`
-                        : "Pendiente del worker"}
+                        : "Pendiente de cálculo"}
                     </span>
                   </p>
                 </div>
@@ -332,7 +332,7 @@ export function ProcessingRunsPanel({
                       run.status === "finalizado") && (
                       <Link
                         href={`/relevamientos/${surveyId}/resultados`}
-                        className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B2E39]"
+                        className="rounded-[var(--radius-md)] bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-strong"
                       >
                         Ver resultados y mapa
                       </Link>
@@ -343,7 +343,7 @@ export function ProcessingRunsPanel({
                       type="button"
                       disabled={isBusy}
                       onClick={() => void onCancelRun(run.id)}
-                      className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                      className="rounded-[var(--radius-md)] border border-danger/30 bg-surface px-3 py-1.5 text-xs font-medium text-danger hover:bg-danger-soft disabled:opacity-50"
                     >
                       Cancelar
                     </button>
@@ -354,7 +354,7 @@ export function ProcessingRunsPanel({
                       type="button"
                       disabled={isBusy}
                       onClick={() => void onRetryRun(run.id)}
-                      className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B2E39] disabled:opacity-50"
+                      className="rounded-[var(--radius-md)] bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-strong disabled:opacity-50"
                     >
                       Reintentar
                     </button>
@@ -364,7 +364,7 @@ export function ProcessingRunsPanel({
 
               {(run.status === "error_recuperable" || isNonRecoverable) &&
                 failedJobWithError && (
-                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                  <div className="rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
                     <strong>
                       {isNonRecoverable
                         ? "Error no recuperable:"
@@ -377,10 +377,10 @@ export function ProcessingRunsPanel({
               {quality?.gps_warning && (
                 <div
                   role="alert"
-                  className={`rounded-lg border px-3 py-2.5 text-xs ${
+                  className={`rounded-[var(--radius-md)] border px-3 py-2.5 text-xs ${
                     quality.gps_sync_status === "no_overlap"
-                      ? "border-red-300 bg-red-50 text-red-900"
-                      : "border-amber-300 bg-amber-50 text-amber-950"
+                      ? "border-danger/30 bg-danger-soft text-danger"
+                      : "border-warn/30 bg-warn-soft text-warn"
                   }`}
                 >
                   <p className="font-semibold">{quality.gps_warning}</p>
@@ -410,51 +410,51 @@ export function ProcessingRunsPanel({
               {quality?.detector_notice && !hasQualitySummary && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+                  className="rounded-[var(--radius-md)] border border-warn/30 bg-warn-soft px-3 py-2 text-xs text-warn"
                 >
                   <strong>Aviso detector:</strong> {quality.detector_notice}
                 </div>
               )}
 
               {hasQualitySummary && quality && (
-                <div className="rounded-lg border border-[#DCD7CC] bg-white px-4 py-3 text-xs">
-                  <p className="font-semibold text-[#0F3D4C]">
+                <div className="rounded-[var(--radius-md)] border border-line bg-surface px-4 py-3 text-xs">
+                  <p className="font-semibold text-primary">
                     Resumen de calidad GPS y fotogramas
                   </p>
-                  <div className="mt-2 grid gap-2 text-[#526066] sm:grid-cols-2 md:grid-cols-3">
+                  <div className="mt-2 grid gap-2 text-ink-muted sm:grid-cols-2 md:grid-cols-3">
                     <div>
-                      <span className="font-medium text-[#162328]">
+                      <span className="font-medium text-ink">
                         Fuente GPS:
                       </span>{" "}
                       {GPS_SOURCE_LABELS[quality.gps_source ?? "none"] ??
                         quality.gps_source}
                     </div>
                     <div>
-                      <span className="font-medium text-[#162328]">
+                      <span className="font-medium text-ink">
                         Cobertura GPS:
                       </span>{" "}
                       {(quality.gps_coverage_pct ?? 0).toFixed(1)}%
                     </div>
                     <div>
-                      <span className="font-medium text-[#162328]">
+                      <span className="font-medium text-ink">
                         Corte más largo:
                       </span>{" "}
                       {(quality.max_gps_gap_seconds ?? 0).toFixed(1)} s
                     </div>
                     <div>
-                      <span className="font-medium text-[#162328]">
+                      <span className="font-medium text-ink">
                         Desfase aplicado:
                       </span>{" "}
                       {(quality.gps_time_offset_seconds ?? 0).toFixed(1)} s
                     </div>
                     <div>
-                      <span className="font-medium text-[#162328]">
+                      <span className="font-medium text-ink">
                         Fotogramas guardados:
                       </span>{" "}
                       {quality.frames_extracted ?? run.frames_extracted ?? 0}
                     </div>
                     <div>
-                      <span className="font-medium text-[#162328]">
+                      <span className="font-medium text-ink">
                         Descartados:
                       </span>{" "}
                       {quality.discarded_blur ?? 0} movidos ·{" "}
@@ -462,7 +462,7 @@ export function ProcessingRunsPanel({
                       {quality.discarded_stopped ?? 0} detenido
                     </div>
                     <div>
-                      <span className="font-medium text-[#162328]">
+                      <span className="font-medium text-ink">
                         Espacio ocupado:
                       </span>{" "}
                       Caché local: {formatMegabytes(quality.local_frames_bytes)}{" "}
@@ -471,7 +471,7 @@ export function ProcessingRunsPanel({
                     </div>
                     {run.detections_count !== undefined && (
                       <div className="sm:col-span-2 md:col-span-3">
-                        <span className="font-medium text-[#162328]">
+                        <span className="font-medium text-ink">
                           Observaciones agrupadas:
                         </span>{" "}
                         {run.detections_count === 0
@@ -484,14 +484,14 @@ export function ProcessingRunsPanel({
                       </div>
                     )}
                     {quality.detector_notice && (
-                      <div className="text-amber-900 sm:col-span-2 md:col-span-3">
+                      <div className="text-warn sm:col-span-2 md:col-span-3">
                         <strong>Aviso detector:</strong> {quality.detector_notice}
                       </div>
                     )}
                   </div>
                   {segmentEntries.length > 0 && (
-                    <div className="mt-2 border-t border-[#ECE8DF] pt-2 text-[11px] text-[#526066]">
-                      <span className="font-medium text-[#162328]">
+                    <div className="mt-2 border-t border-line pt-2 text-[11px] text-ink-muted">
+                      <span className="font-medium text-ink">
                         Fotogramas por tramo:
                       </span>{" "}
                       {segmentEntries
@@ -511,16 +511,16 @@ export function ProcessingRunsPanel({
 
               {totalJobs > 0 && (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs text-[#526066]">
+                  <div className="flex items-center justify-between text-xs text-ink-muted">
                     <span>
                       Trabajos por tramo completados: {completedJobs} /{" "}
                       {totalJobs}
                     </span>
                     <span>{progressPct}%</span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E3DFD6]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
                     <div
-                      className="h-full bg-[#0F3D4C] transition-all"
+                      className="h-full bg-primary transition-all"
                       style={{ width: `${progressPct}%` }}
                     />
                   </div>
@@ -533,14 +533,14 @@ export function ProcessingRunsPanel({
                       return (
                         <div
                           key={job.id}
-                          className="flex items-center justify-between rounded-lg border border-[#E6E2D9] bg-white px-3 py-1.5 text-xs"
+                          className="flex items-center justify-between rounded-[var(--radius-md)] border border-line bg-surface px-3 py-1.5 text-xs"
                         >
-                          <span className="text-[#162328]">
+                          <span className="text-ink">
                             {JOB_TYPE_LABELS[job.job_type] ?? job.job_type} ·
                             Tramo {job.segment_index}
                             {timeRange ? ` (${timeRange})` : ""}
                           </span>
-                          <span className="font-medium text-[#526066]">
+                          <span className="font-medium text-ink-muted">
                             {JOB_STATUS_LABELS[job.status] ?? job.status} (
                             {job.attempts}/{job.max_attempts})
                           </span>
@@ -552,18 +552,18 @@ export function ProcessingRunsPanel({
               )}
 
               {runDerivatives.length > 0 && (
-                <div className="rounded-lg border border-[#0F3D4C]/25 bg-white px-4 py-3 text-xs">
-                  <p className="font-semibold text-[#0F3D4C]">
+                <div className="rounded-[var(--radius-md)] border border-primary/25 bg-surface px-4 py-3 text-xs">
+                  <p className="font-semibold text-primary">
                     Video rotulado descargable (copia derivada · original inmutable)
                   </p>
                   <div className="mt-2 space-y-2">
                     {runDerivatives.map((d) => (
                       <div
                         key={d.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E6E2D9] bg-[#FAF9F6] px-3 py-2"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-line bg-surface-muted px-3 py-2"
                       >
-                        <div className="space-y-0.5 text-[#526066]">
-                          <p className="font-medium text-[#162328]">
+                        <div className="space-y-0.5 text-ink-muted">
+                          <p className="font-medium text-ink">
                             {d.derivative_type} · {d.width ?? 1920}×{d.height ?? 1080} ·{" "}
                             {formatMegabytes(d.file_size_bytes)} · CRF {d.crf ?? 22}
                             {d.encoding_ms !== null
@@ -583,12 +583,12 @@ export function ProcessingRunsPanel({
                           <a
                             href={d.signed_url}
                             download={`rotulado-${d.run_id.slice(0, 8)}.mp4`}
-                            className="rounded-lg bg-[#0F3D4C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B2E39]"
+                            className="rounded-[var(--radius-md)] bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-strong"
                           >
                             Descargar video rotulado
                           </a>
                         ) : (
-                          <span className="text-[11px] text-[#7A878C]">
+                          <span className="text-[11px] text-ink-muted">
                             Enlace firmado no disponible
                           </span>
                         )}
@@ -599,8 +599,8 @@ export function ProcessingRunsPanel({
               )}
 
               {!isActive && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-[#E6E2D9] pt-2 text-xs">
-                  <span className="text-[#526066]">
+                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs">
+                  <span className="text-ink-muted">
                     Reprocesar con nueva versión sin borrar esta corrida:
                   </span>
                   <input
@@ -613,7 +613,7 @@ export function ProcessingRunsPanel({
                         [run.id]: e.target.value,
                       }))
                     }
-                    className="w-24 rounded border border-[#C9C4B8] bg-white px-2 py-1 text-xs"
+                    className="w-24 rounded border border-line-strong bg-surface px-2 py-1 text-xs"
                   />
                   <button
                     type="button"
@@ -625,7 +625,7 @@ export function ProcessingRunsPanel({
                         nextVersionValue.trim(),
                       )
                     }
-                    className="rounded-lg border border-[#0F3D4C] bg-white px-3 py-1 font-medium text-[#0F3D4C] hover:bg-[#0F3D4C]/5 disabled:opacity-50"
+                    className="rounded-[var(--radius-md)] border border-primary bg-surface px-3 py-1 font-medium text-primary hover:bg-primary/5 disabled:opacity-50"
                   >
                     Reprocesar
                   </button>
@@ -633,7 +633,7 @@ export function ProcessingRunsPanel({
               )}
 
               {runEvents.length > 0 && (
-                <div className="border-t border-[#E6E2D9] pt-2">
+                <div className="border-t border-line pt-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -642,27 +642,27 @@ export function ProcessingRunsPanel({
                         [run.id]: !historyOpen,
                       }))
                     }
-                    className="text-xs font-medium text-[#0F3D4C] hover:underline"
+                    className="text-xs font-medium text-primary hover:underline"
                   >
                     {historyOpen
                       ? `Ocultar historial (${runEvents.length})`
                       : `Ver historial (${runEvents.length})`}
                   </button>
                   {historyOpen && (
-                    <ul className="mt-2 space-y-1 text-xs text-[#526066]">
+                    <ul className="mt-2 space-y-1 text-xs text-ink-muted">
                       {runEvents.map((ev) => (
                         <li
                           key={ev.id}
-                          className="flex flex-wrap items-baseline justify-between gap-2 rounded bg-white px-2.5 py-1"
+                          className="flex flex-wrap items-baseline justify-between gap-2 rounded bg-surface px-2.5 py-1"
                         >
                           <span>
-                            <strong className="text-[#162328]">
+                            <strong className="text-ink">
                               {PROCESSING_STATUS_LABELS[ev.to_status] ??
                                 ev.to_status}
                             </strong>
                             {ev.message ? ` — ${ev.message}` : ""}
                           </span>
-                          <span className="text-[11px] text-[#7A878C]">
+                          <span className="text-[11px] text-ink-muted">
                             {new Date(ev.created_at).toLocaleTimeString("es-AR")}
                           </span>
                         </li>

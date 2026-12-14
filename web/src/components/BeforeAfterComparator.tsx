@@ -108,13 +108,13 @@ export function BeforeAfterComparator({
   const surveyB = surveys.find((s) => s.id === surveyBId);
 
   return (
-    <section className="rounded-2xl border border-[#DFDBD2] bg-white p-6 space-y-4">
+    <section className="rounded-[var(--radius-lg)] border border-line bg-surface p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-[#162328]">
+          <h2 className="text-base font-semibold text-ink">
             Comparador antes / después por progresiva
           </h2>
-          <p className="text-xs text-[#526066]">
+          <p className="text-xs text-ink-muted">
             Fotograma más cercano de cada fecha con cálculo real de distancia
             geográfica entre tomas.
           </p>
@@ -124,10 +124,10 @@ export function BeforeAfterComparator({
           <button
             type="button"
             onClick={() => setViewMode("side_by_side")}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+            className={`rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium ${
               viewMode === "side_by_side"
-                ? "bg-[#0F3D4C] text-white"
-                : "border border-[#C9C4B8] text-[#162328]"
+                ? "bg-primary text-white"
+                : "border border-line-strong text-ink"
             }`}
           >
             Lado a lado
@@ -135,10 +135,10 @@ export function BeforeAfterComparator({
           <button
             type="button"
             onClick={() => setViewMode("slider")}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+            className={`rounded-[var(--radius-md)] px-3 py-1.5 text-xs font-medium ${
               viewMode === "slider"
-                ? "bg-[#0F3D4C] text-white"
-                : "border border-[#C9C4B8] text-[#162328]"
+                ? "bg-primary text-white"
+                : "border border-line-strong text-ink"
             }`}
           >
             Deslizador
@@ -148,13 +148,13 @@ export function BeforeAfterComparator({
 
       <div className="grid gap-3 md:grid-cols-4">
         <div>
-          <label className="block text-xs font-medium text-[#39464B]">
+          <label className="block text-xs font-medium text-ink">
             Fecha A (Antes)
           </label>
           <select
             value={surveyAId}
             onChange={(e) => setSurveyAId(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-xs text-[#162328]"
+            className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-xs text-ink"
           >
             {surveys.map((s) => (
               <option key={s.id} value={s.id}>
@@ -164,13 +164,13 @@ export function BeforeAfterComparator({
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#39464B]">
+          <label className="block text-xs font-medium text-ink">
             Fecha B (Después)
           </label>
           <select
             value={surveyBId}
             onChange={(e) => setSurveyBId(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-xs text-[#162328]"
+            className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-xs text-ink"
           >
             {surveys.map((s) => (
               <option key={s.id} value={s.id}>
@@ -180,7 +180,7 @@ export function BeforeAfterComparator({
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#39464B]">
+          <label className="block text-xs font-medium text-ink">
             Progresiva objetivo (km)
           </label>
           <input
@@ -188,11 +188,11 @@ export function BeforeAfterComparator({
             step="0.010"
             value={chainageKm}
             onChange={(e) => setChainageKm(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-xs text-[#162328]"
+            className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-xs text-ink"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-[#39464B]">
+          <label className="block text-xs font-medium text-ink">
             Aviso separación máx. (m)
           </label>
           <input
@@ -201,17 +201,17 @@ export function BeforeAfterComparator({
             step="1"
             value={maxDistanceM}
             onChange={(e) => setMaxDistanceM(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#C9C4B8] px-3 py-2 text-xs text-[#162328]"
+            className="mt-1 w-full rounded-[var(--radius-md)] border border-line-strong px-3 py-2 text-xs text-ink"
           />
         </div>
       </div>
 
       {distEval.distanceM !== null && (
         <div
-          className={`rounded-xl border px-4 py-3 text-xs ${
+          className={`rounded-[var(--radius-lg)] border px-4 py-3 text-xs ${
             distEval.exceedsThreshold
-              ? "border-amber-300 bg-amber-50 text-amber-950"
-              : "border-emerald-200 bg-emerald-50 text-emerald-950"
+              ? "border-warn/30 bg-warn-soft text-warn"
+              : "border-ok/30 bg-ok-soft text-ok"
           }`}
         >
           <strong>Distancia real entre fotogramas:</strong>{" "}
@@ -222,7 +222,7 @@ export function BeforeAfterComparator({
       )}
 
       {loading ? (
-        <p className="text-xs text-[#526066]">Buscando fotogramas cercanos...</p>
+        <p className="text-xs text-ink-muted">Buscando fotogramas cercanos...</p>
       ) : viewMode === "side_by_side" ? (
         <div className="grid gap-4 md:grid-cols-2">
           {[
@@ -231,13 +231,13 @@ export function BeforeAfterComparator({
           ].map((panel) => (
             <div
               key={panel.label}
-              className="rounded-xl border border-[#E3DFD6] bg-[#FAF9F6] p-3 space-y-2"
+              className="rounded-[var(--radius-lg)] border border-line bg-surface-muted p-3 space-y-2"
             >
-              <p className="text-xs font-semibold text-[#162328]">
+              <p className="text-xs font-semibold text-ink">
                 {panel.label}
               </p>
               {!panel.cand ? (
-                <p className="text-xs text-[#526066]">
+                <p className="text-xs text-ink-muted">
                   Sin fotogramas georreferenciados en este relevamiento.
                 </p>
               ) : (
@@ -247,15 +247,15 @@ export function BeforeAfterComparator({
                     <img
                       src={panel.url}
                       alt={panel.label}
-                      className="max-h-64 w-full rounded-lg border border-[#DFDBD2] object-contain bg-black"
+                      className="max-h-64 w-full rounded-[var(--radius-md)] border border-line object-contain bg-black"
                     />
                   ) : (
-                    <div className="rounded-lg border border-dashed border-[#C9C4B8] bg-white p-4 text-xs text-[#526066]">
+                    <div className="rounded-[var(--radius-md)] border border-dashed border-line-strong bg-surface p-4 text-xs text-ink-muted">
                       Fotograma sin evidencia subida a Storage (solo en caché
                       local durante el procesamiento).
                     </div>
                   )}
-                  <div className="text-[11px] text-[#526066] space-y-0.5 font-mono">
+                  <div className="text-[11px] text-ink-muted space-y-0.5 font-mono">
                     <div>
                       km {Number(panel.cand.chainage_km).toFixed(3)} (desvío{" "}
                       {Number(panel.cand.chainage_diff_m).toFixed(1)} m)
@@ -271,7 +271,7 @@ export function BeforeAfterComparator({
         <div className="space-y-3">
           {urlA && urlB ? (
             <>
-              <div className="relative h-72 w-full overflow-hidden rounded-xl border border-[#DFDBD2] bg-black">
+              <div className="relative h-72 w-full overflow-hidden rounded-[var(--radius-lg)] border border-line bg-black">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={urlB}
@@ -300,10 +300,9 @@ export function BeforeAfterComparator({
               />
             </>
           ) : (
-            <p className="rounded-xl border border-dashed border-[#C9C4B8] bg-[#FAF9F6] p-4 text-xs text-[#526066]">
-              El modo deslizador requiere ambos fotogramas disponibles en{" "}
-              <code>survey-frames</code>. Usá «Lado a lado» para ver los
-              metadatos y SHA-256 disponibles.
+            <p className="rounded-[var(--radius-lg)] border border-dashed border-line-strong bg-surface-muted p-4 text-xs text-ink-muted">
+              El deslizador necesita las dos imágenes del tramo. Usá «Lado a lado»
+              para ver la que hay y su huella digital.
             </p>
           )}
         </div>

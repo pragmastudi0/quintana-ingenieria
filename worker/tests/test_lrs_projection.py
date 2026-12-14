@@ -8,15 +8,13 @@ import pytest
 
 from vial_worker.queue import QueueClient
 
-DEFAULT_DB_URL = "postgresql://postgres:postgres@127.0.0.1:54522/postgres"
+DATABASE_URL = os.environ.get("DATABASE_URL")
 
 
-def _db_url() -> str:
-    return os.environ.get("DATABASE_URL") or DEFAULT_DB_URL
-
-
+@pytest.mark.skipif(not DATABASE_URL, reason="requiere DATABASE_URL (la compuerta lo define)")
 def test_project_point_on_route_with_and_without_milestones() -> None:
-    db_url = _db_url()
+    assert DATABASE_URL is not None
+    db_url = DATABASE_URL
     queue = QueueClient(db_url)
 
     org_id = uuid4()
@@ -74,14 +72,14 @@ def test_project_point_on_route_with_and_without_milestones() -> None:
         )
         assert proj_desc.detected_direction == "descendente"
 
-        # 3. Sin mojones -> confianza C desde inicio del eje
+        # 3. Sin mojones -> sin referencia de km: confianza none y progresiva nula
+        #    (auditoría A-05; cambio de intención autorizado por el usuario el 2026-12-10).
         proj_plain = queue.project_point_on_route(
             route_plain, lon=-64.1800, lat=-31.4100, heading_deg=0.0
         )
         assert proj_plain.is_off_route is False
-        assert proj_plain.position_confidence == "C"
-        assert proj_plain.chainage_km is not None
-        assert 1.0 < proj_plain.chainage_km < 1.2
+        assert proj_plain.position_confidence == "none"
+        assert proj_plain.chainage_km is None
 
         # 4. Fuera de ruta (> 30 m)
         proj_off = queue.project_point_on_route(

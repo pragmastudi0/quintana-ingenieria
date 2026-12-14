@@ -1,11 +1,67 @@
 @import "tailwindcss";
 
+/*
+ * Sistema de diseño (docs/UX_REDISENO.md §6). Paleta neutra provisoria: la marca de Quintana
+ * se aplica cambiando solo estos valores; los componentes usan únicamente los tokens.
+ * Un color = un significado: ok (terminado/confirmado), warn (pendiente/en proceso),
+ * danger (con problema/descartado), info (ayudas, nunca un estado).
+ */
+@theme {
+  --color-canvas: #f6f6f3;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f0f0ec;
+  --color-line: #dcdcd6;
+  --color-line-strong: #b9b9b1;
+  --color-ink: #1b1f22;
+  --color-ink-muted: #545c62;
+  --color-primary: #1f3a4a;
+  --color-primary-strong: #142a37;
+  --color-primary-soft: #e3eaee;
+  --color-on-primary: #ffffff;
+  --color-focus: #2b6cb0;
+  --color-ok: #1a6b3e;
+  --color-ok-soft: #e4f3ea;
+  --color-warn: #8a4f00;
+  --color-warn-soft: #fcf0dc;
+  --color-danger: #a82219;
+  --color-danger-soft: #fbe7e5;
+  --color-info: #1b5781;
+  --color-info-soft: #e5eff7;
+
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+}
+
 :root {
   color-scheme: light;
 }
 
 body {
-  background-color: #f8f7f4;
-  color: #162328;
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+}
+
+@media (max-width: 767px) {
+  body {
+    font-size: 16px;
+  }
+}
+
+/* Foco visible en todo control navegable con teclado. */
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Km, coordenadas y huellas digitales. */
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }

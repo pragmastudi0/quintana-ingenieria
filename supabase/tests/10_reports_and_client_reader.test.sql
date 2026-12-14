@@ -65,8 +65,14 @@ select set_config('request.jwt.claim.sub', '51111111-1111-1111-1111-111111111111
 select set_config('request.jwt.claim.role', 'authenticated', true);
 
 -- Bloquear emisión si contiene simulados
+-- Auditoría C-01: emit_report solo lo ejecuta el servidor (service_role) con el actor y el PDF guardado.
+reset role;
+set local role service_role;
+insert into storage.objects (bucket_id, name) values
+  ('survey-reports', '5aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/59999999-9999-9999-9999-999999999902/v1.pdf'),
+  ('survey-reports', '5aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/59999999-9999-9999-9999-999999999901/v1.pdf');
 select throws_ok(
-  $$select public.emit_report('59999999-9999-9999-9999-999999999902'::uuid, 'org/rep/sim.pdf', repeat('9', 64), '{}'::jsonb)$$,
+  $$select public.emit_report('59999999-9999-9999-9999-999999999902'::uuid, '51111111-1111-1111-1111-111111111111'::uuid, '5aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/59999999-9999-9999-9999-999999999902/v1.pdf', repeat('9', 64), '{}'::jsonb)$$,
   null,
   null,
   'no se puede emitir un informe que contiene resultados simulados'
@@ -74,7 +80,13 @@ select throws_ok(
 
 do $$
 begin
-  perform public.emit_report('59999999-9999-9999-9999-999999999901'::uuid, 'org/rep/v1.pdf', repeat('3', 64), '{}'::jsonb);
+  perform public.emit_report('59999999-9999-9999-9999-999999999901'::uuid, '51111111-1111-1111-1111-111111111111'::uuid, '5aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/59999999-9999-9999-9999-999999999901/v1.pdf', repeat('3', 64), '{}'::jsonb);
+end;
+$$;
+reset role;
+set local role authenticated;
+do $$
+begin
   perform public.share_report_with_email('59999999-9999-9999-9999-999999999901'::uuid, 'rep_client_a@test.local');
 end;
 $$;

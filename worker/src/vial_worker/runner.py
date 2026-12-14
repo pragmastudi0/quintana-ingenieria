@@ -6,12 +6,14 @@ import threading
 from typing import Any
 
 from vial_worker.config import WorkerSettings
+from vial_worker.detector import DetectorUnavailableError, InvalidModelMetadataError
 from vial_worker.handlers import dispatch_job
 from vial_worker.queue import QueueClient
 from vial_worker.storage import (
     JobCancelledError,
     NonRecoverableStorageError,
     cleanup_video_cache,
+    collect_cache_garbage,
 )
 
 logger = logging.getLogger(__name__)
@@ -82,9 +84,29 @@ class WorkerRunner:
             dispatch_job(job, self.queue, self.settings, is_aborted)
         except JobCancelledError as exc:
             logger.info("Trabajo %s detenido: %s", job["id"], exc)
-            self._cleanup_for_job(job, remove_local_frames=True)
-        except NonRecoverableStorageError as exc:
-            logger.error("Error no recuperable en Storage para %s: %s", job["id"], exc)
+            # Auditoría A-06: solo una cancelación real de la corrida borra fotogramas. Si se
+            # detuvo el worker (SIGTERM) o se perdió el arrendamiento, el trabajo vuelve a la
+            # cola y sus fotogramas tienen que seguir ahí para el reintento.
+            if self._run_is_cancelled(job):
+                self._cleanup_for_job(job, remove_local_frames=True)
+            else:
+                try:
+                    self.queue.fail_job(
+                        job["id"],
+                        self.settings.worker_id,
+                        f"Trabajo interrumpido sin cancelación de la corrida: {exc}",
+                        base_backoff_seconds=0,
+                    )
+                except Exception:
+                    logger.warning(
+                        "No se pudo devolver %s a la cola (arrendamiento perdido?)", job["id"]
+                    )
+        except (
+            NonRecoverableStorageError,
+            InvalidModelMetadataError,
+            DetectorUnavailableError,
+        ) as exc:
+            logger.error("Error no recuperable ejecutando %s: %s", job["id"], exc)
             try:
                 self.queue.fail_job(
                     job["id"],
@@ -95,7 +117,8 @@ class WorkerRunner:
                 )
             except Exception:
                 logger.exception("Error registrando fallo no recuperable para %s", job["id"])
-            self._cleanup_for_job(job, remove_local_frames=True)
+            # A-06: los fotogramas quedan; el recolector de caché (M-09) los borra por antigüedad.
+            self._cleanup_for_job(job, remove_local_frames=False)
         except Exception as exc:
             logger.exception("Fallo ejecutando trabajo %s", job["id"])
             try:
@@ -106,12 +129,34 @@ class WorkerRunner:
                     base_backoff_seconds=self.settings.backoff_base_seconds,
                 )
                 if updated.get("status") == "failed":
+                    # M-09: en error_recuperable se libera el video (se vuelve a bajar al
+                    # reintentar) pero no los fotogramas, que el reintento necesita.
                     self._cleanup_for_job(job, remove_local_frames=False)
             except Exception:
                 logger.exception("Error registrando fail_job para %s", job["id"])
         finally:
             stop_heartbeat.set()
             hb_thread.join(timeout=2.0)
+            self._collect_cache(job)
+
+    def _run_is_cancelled(self, job: dict[str, Any]) -> bool:
+        try:
+            return bool(self.queue.is_run_cancelled(job["run_id"]))
+        except Exception:
+            logger.warning("No se pudo consultar si la corrida %s fue cancelada", job["run_id"])
+            return False
+
+    def _collect_cache(self, job: dict[str, Any]) -> None:
+        """Auditoría M-09: recolector por antigüedad y tamaño después de cada trabajo."""
+        try:
+            collect_cache_garbage(
+                self.settings.worker_cache_dir,
+                max_bytes=self.settings.cache_max_bytes,
+                max_age_hours=self.settings.cache_max_age_hours,
+                protect_run_ids={str(job.get("run_id"))},
+            )
+        except Exception:
+            logger.exception("Error en el recolector de caché")
 
     def _cleanup_for_job(
         self,

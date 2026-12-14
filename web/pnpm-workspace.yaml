@@ -2,3 +2,6 @@ allowBuilds:
   esbuild: true
   sharp: true
   unrs-resolver: true
+# Auditoría B-11: next 15 trae una postcss vulnerable (< 8.5.23); se fuerza la parcheada.
+overrides:
+  "postcss@<8.5.23": ^8.5.34

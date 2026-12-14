@@ -40,11 +40,11 @@ En el conjunto de validación durante el entrenamiento se obtuvieron aproximadam
 > Las métricas obtenidas sobre los splits de validación y test de RDD2022 pueden resultar **artificialmente optimistas**, porque el dataset original contiene fotografías casi idénticas o cuadros muy cercanos repartidos entre distintos conjuntos (`train` / `valid` / `test`).
 > **La medición que realmente vale para el producto es sobre fotogramas propios de rutas de Córdoba**, particionados estrictamente **por tramo** (sin imágenes vecinas entre entrenamiento y prueba) usando las herramientas del Hito 2.5.
 
-### 2.3 Corrección crítica de `class_index_offset`
-- En la Celda 5 del notebook [`training/rfdetr_rdd2022.ipynb`](../training/rfdetr_rdd2022.ipynb), la heurística automática `class_index_offset = 1 if num_classes_out > len(classes) else 0` detectó 5 logits de salida para 4 clases (`D00`, `D10`, `D20`, `D40`) y escribió `"class_index_offset": 1` en el JSON exportado.
-- En el `OnnxDetector`, eso desplazaba cada predicción en +1 índice y descartaba/cambiaba clases.
+### 2.3 Corrección crítica de `class_index_offset` y validación estricta en el worker
+- En la versión inicial de la Celda 5 del notebook [`training/rfdetr_rdd2022.ipynb`](../training/rfdetr_rdd2022.ipynb), una heurística (`1 if num_classes_out > len(classes) else 0`) detectó 5 logits de salida para 4 clases (`D00`, `D10`, `D20`, `D40`) y escribió `"class_index_offset": 1` en el JSON exportado, desplazando cada predicción en `+1` índice.
 - El mapeo real de las salidas de RF-DETR empieza en `0` (`0 → D00`, `1 → D10`, `2 → D20`, `3 → D40`), por lo que el valor correcto es **`"class_index_offset": 0`**.
-- Los archivos locales `models/rfdetr_rdd2022.json` y `models/rfdetr_rdd2022_thr025.json` ya fueron corregidos a `"class_index_offset": 0`. Si se vuelve a exportar desde el notebook sin editar la Celda 5, verificar y dejar `"class_index_offset": 0` manualmente.
+- **Corrección aplicada:** la Celda 5 del notebook ahora exporta directamente `"class_index_offset": 0` y `"confidence_threshold": 0.25` (igual que la Celda 4), y ordena `"classes": ["D00", "D10", "D20", "D40"]`.
+- **Validación en `OnnxDetector`:** al cargar un modelo ONNX, el worker verifica obligatoriamente que el `.json` declare exactamente `["D00", "D10", "D20", "D40"]` en ese orden y que `class_index_offset` esté definido (entero `>= 0`). Si no se cumple, la corrida falla de inmediato como `error_no_recuperable` con un mensaje claro en lugar de procesar con clases cruzadas.
 
 ---
 
@@ -67,7 +67,7 @@ En el conjunto de validación durante el entrenamiento se obtuvieron aproximadam
    - **Celda 2:** instala `rfdetr[onnxexport]`, `onnx`, `onnxruntime`, `pycocotools` y clona este repositorio.
    - **Celda 3:** descarga RDD2022 desde Figshare, convierte las etiquetas a COCO (`D00`, `D10`, `D20`, `D40`) e imprime `DATASET_STATS.md`.
    - **Celda 4:** entrena RF-DETR (si se corta la sesión, al reejecutar Celdas 1–3 y 4 retoma desde `/MyDrive/quintana-vial-rfdetr/checkpoints/checkpoint.pth`).
-   - **Celda 5:** exporta el mejor checkpoint a ONNX y genera `rfdetr_rdd2022.json` (**revisar que `"class_index_offset"` quede en `0`**).
+   - **Celda 5:** exporta el mejor checkpoint a ONNX y genera `rfdetr_rdd2022.json` ya con `"class_index_offset": 0`, `"confidence_threshold": 0.25` y `"classes": ["D00", "D10", "D20", "D40"]`.
    - **Celda 6:** empaqueta `rdd2022_test_coco.zip` con el split `test`.
 
 ---
@@ -92,15 +92,30 @@ Evaluar miles de imágenes del split `test` (`rdd2022_test_coco.zip`) en CPU loc
 
 ## 6. Activar el modelo en local y probar en video real
 
-Con los archivos ya descargados en `models/`:
+Con los archivos ya descargados en `models/`. Todo `models/` está ignorado en git salvo `.gitkeep` y `models/rfdetr_rdd2022.example.json`, la plantilla versionada de metadata (4 clases en orden, `class_index_offset: 0`, umbral `0.25`, `internal_review`). Si falta el `.json`, copiala: `cp models/rfdetr_rdd2022.example.json models/rfdetr_rdd2022.json`.
 
 ```zsh
-# Verificar que en ambos JSON figure "class_index_offset": 0
-# y que el split test esté descomprimido en data/rdd2022/test
-
-export MODEL_PATH=/app/models/rfdetr_rdd2022.onnx
-export MODEL_METADATA_PATH=/app/models/rfdetr_rdd2022.json
+# ./scripts/run-worker-docker.sh exporta por defecto:
+#   MODEL_PATH=/app/models/rfdetr_rdd2022.onnx
+#   MODEL_METADATA_PATH=/app/models/rfdetr_rdd2022.json
+#   MODEL_CONFIDENCE_THRESHOLD=0.25
 ./scripts/run-worker-docker.sh
 ```
 
-*(También podés probar `MODEL_METADATA_PATH=/app/models/rfdetr_rdd2022_thr025.json` para evaluar umbral `0.25` sobre el video real `RP3404-1-km.mp4` + `RP3404-1.gpx`.)*
+### 6.1 Precedencia del umbral de confianza (`MODEL_CONFIDENCE_THRESHOLD` vs `.json`)
+
+Cuando el umbral está definido tanto en el archivo `.json` (`MODEL_METADATA_PATH`) como en la variable de entorno `MODEL_CONFIDENCE_THRESHOLD`, el orden de prioridad es:
+
+1. **`MODEL_CONFIDENCE_THRESHOLD` (siempre manda cuando tiene valor):** si la variable de entorno está definida y no es vacía, **sobrescribe** el `confidence_threshold` que figure en el `.json`. En ejecución local con `./scripts/run-worker-docker.sh`, este script la fija por defecto en `0.25`.
+2. **`confidence_threshold` del archivo `.json`:** se utiliza solo cuando `MODEL_CONFIDENCE_THRESHOLD` **no está definida** o se pasa vacía (`""`).
+3. **Respaldo interno (`0.25`):** se usa si ninguno de los dos define umbral.
+
+Ejemplos:
+
+```zsh
+# Usa 0.35 (MODEL_CONFIDENCE_THRESHOLD manda sobre el 0.25 del .json)
+MODEL_CONFIDENCE_THRESHOLD=0.35 ./scripts/run-worker-docker.sh
+
+# Cadena vacía: ignora la variable de entorno y usa el valor de models/rfdetr_rdd2022.json
+MODEL_CONFIDENCE_THRESHOLD="" ./scripts/run-worker-docker.sh
+```

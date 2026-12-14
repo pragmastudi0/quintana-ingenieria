@@ -10,12 +10,9 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("LoginForm", () => {
-  it("renders email, password, submit button and pilot banner", () => {
+  it("renders email, password and submit button", () => {
     render(<LoginForm supabaseConfigured={true} />);
 
-    expect(
-      screen.getByText("Modelo en prueba – resultados no validados"),
-    ).toBeInTheDocument();
     expect(screen.getByLabelText("Correo electrónico")).toBeInTheDocument();
     expect(screen.getByLabelText("Contraseña")).toBeInTheDocument();
     expect(
@@ -26,7 +23,7 @@ describe("LoginForm", () => {
   it("shows configuration warning when Supabase env is missing", () => {
     render(<LoginForm supabaseConfigured={false} />);
     expect(
-      screen.getByText(/Entorno sin variables de Supabase configuradas/i),
+      screen.getByText(/El sistema todavía no está configurado para ingresar/i),
     ).toBeInTheDocument();
   });
 });

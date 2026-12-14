@@ -53,7 +53,7 @@ select set_config('request.jwt.claim.sub', 'c1111111-1111-1111-1111-111111111111
 select set_config('request.jwt.claim.role', 'authenticated', true);
 
 select is(
-  (select count(*)::int from public.start_survey_processing('c4444444-4444-4444-4444-444444444441', 'mock', '0.1.0', '1.0')),
+  (select count(*)::int from public.start_survey_processing('c4444444-4444-4444-4444-444444444441', 'rfdetr-small-rdd2022', '0.1.0', '1.0')),
   1,
   'start_survey_processing encola 1 corrida en Org A'
 );
@@ -68,7 +68,7 @@ select throws_ok(
 
 -- Usuario A no puede reprocesar ni cancelar datos de Org B
 select throws_ok(
-  $$select * from public.reprocess_survey_video('c5555555-5555-5555-5555-555555555552', 'mock', '0.2.0', '1.0')$$,
+  $$select * from public.reprocess_survey_video('c5555555-5555-5555-5555-555555555552', 'rfdetr-small-rdd2022', '0.2.0', '1.0')$$,
   null,
   null,
   'usuario A no puede reprocesar video de Org B'
@@ -214,7 +214,7 @@ select set_config('request.jwt.claim.sub', 'c1111111-1111-1111-1111-111111111111
 select set_config('request.jwt.claim.role', 'authenticated', true);
 
 select is(
-  (select model_version from public.reprocess_survey_video('c5555555-5555-5555-5555-555555555551', 'mock', '0.2.0', '1.0')),
+  (select model_version from public.reprocess_survey_video('c5555555-5555-5555-5555-555555555551', 'rfdetr-small-rdd2022', '0.2.0', '1.0')),
   '0.2.0',
   'reprocess_survey_video crea corrida con nueva versión de modelo'
 );
@@ -243,7 +243,7 @@ select throws_ok(
 select set_config('request.jwt.claim.sub', 'c1111111-1111-1111-1111-111111111111', true);
 select is(
   (select count(*)::int from (
-    select * from public.reprocess_survey_video('c5555555-5555-5555-5555-555555555551', 'mock', '0.2.0', '1.0')
+    select * from public.reprocess_survey_video('c5555555-5555-5555-5555-555555555551', 'rfdetr-small-rdd2022', '0.2.0', '1.0')
   ) t where (select count(*) from public.processing_runs where video_id = 'c5555555-5555-5555-5555-555555555551') = 2),
   1,
   'reprocess_survey_video es idempotente ante misma clave'

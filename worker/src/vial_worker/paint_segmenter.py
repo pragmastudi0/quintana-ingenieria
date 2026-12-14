@@ -49,10 +49,14 @@ class PaintSegmentationResult:
     mask_height: int
     mask_zlib: bytes
     mask_sha256: str
-    edge_line_continuity_pct: float
-    center_line_continuity_pct: float
+    # Auditoría M-12: None = no evaluable (zona tapada, muy oscura o sobreexpuesta).
+    # 0 % = asfalto visible sin línea.
+    edge_line_continuity_pct: float | None
+    center_line_continuity_pct: float | None
     other_marking_continuity_pct: float
     estimation_note: str = _ESTIMATION_NOTE
+    edge_left_pct: float | None = None
+    edge_right_pct: float | None = None
 
 
 class PaintSegmenter(ABC):
@@ -108,6 +112,22 @@ def _estimate_continuity_from_mask(mask: np.ndarray) -> tuple[float, float, floa
     return edge_pct, center_pct, other_pct
 
 
+def _edge_sides_from_mask(mask: np.ndarray) -> tuple[float, float]:
+    """Continuidad (%) del borde izquierdo y derecho, separados por la posición del eje."""
+    height, width = mask.shape
+    roi = mask[height // 2 :, :]
+    roi_h = max(1, roi.shape[0])
+    eje_cols = np.where(np.any(roi == 2, axis=0))[0]
+    split = int(round(float(np.mean(eje_cols)))) if eje_cols.size else width // 2
+    split = max(1, min(width - 1, split))
+    left_rows = np.any(roi[:, :split] == 1, axis=1).sum()
+    right_rows = np.any(roi[:, split:] == 1, axis=1).sum()
+    return (
+        round(min(100.0, float(left_rows) / float(roi_h) * 100.0), 2),
+        round(min(100.0, float(right_rows) / float(roi_h) * 100.0), 2),
+    )
+
+
 class MockPaintSegmenter(PaintSegmenter):
     """Segmentador simulado determinista para probar flujo y agregación sin modelo real."""
 
@@ -155,6 +175,7 @@ class MockPaintSegmenter(PaintSegmenter):
 
         compressed, mask_sha, out_w, out_h = compress_mask(mask)
         edge_pct, center_pct, other_pct = _estimate_continuity_from_mask(mask)
+        left_pct, right_pct = _edge_sides_from_mask(mask)
         return PaintSegmentationResult(
             mask_width=out_w,
             mask_height=out_h,
@@ -163,6 +184,8 @@ class MockPaintSegmenter(PaintSegmenter):
             edge_line_continuity_pct=edge_pct,
             center_line_continuity_pct=center_pct,
             other_marking_continuity_pct=other_pct,
+            edge_left_pct=left_pct,
+            edge_right_pct=right_pct,
         )
 
 
@@ -241,6 +264,7 @@ class OnnxPaintSegmenter(PaintSegmenter):
 
         compressed, mask_sha, out_w, out_h = compress_mask(mask)
         edge_pct, center_pct, other_pct = _estimate_continuity_from_mask(mask)
+        left_pct, right_pct = _edge_sides_from_mask(mask)
         return PaintSegmentationResult(
             mask_width=out_w,
             mask_height=out_h,
@@ -249,6 +273,8 @@ class OnnxPaintSegmenter(PaintSegmenter):
             edge_line_continuity_pct=edge_pct,
             center_line_continuity_pct=center_pct,
             other_marking_continuity_pct=other_pct,
+            edge_left_pct=left_pct,
+            edge_right_pct=right_pct,
         )
 
 
@@ -397,8 +423,10 @@ class ClassicPaintSegmenter(PaintSegmenter):
         )
         w_u8 = cv2.morphologyEx(w_u8, cv2.MORPH_CLOSE, k_close)
 
-        # 4. Separación borde (1) / eje (2) / otras (3) por color y posición lateral en trapecio
+        # 4. Separación borde (1) / eje (2) / otras (3). Auditoría M-12: la posición lateral sale
+        # de las líneas detectadas (no de cortes fijos en x) y cada borde se mide por separado.
         work_classes = np.zeros((work_h, work_w), dtype=np.uint8)
+        side_map = np.zeros((work_h, work_w), dtype=np.uint8)  # 1 = borde izq., 2 = borde der.
         y_top_px = int(poly[0][1])
         y_bot_px = int(poly[2][1])
         span_y = max(1.0, float(y_bot_px - y_top_px))
@@ -412,7 +440,18 @@ class ClassicPaintSegmenter(PaintSegmenter):
         cols_idx = np.arange(work_w, dtype=np.float32)[None, :]
         x_norm = (cols_idx - left_x) / trap_w
 
-        # Filtrar componentes diminutos o partículas de ripio y clasificar por posición
+        # Amarillo: siempre eje (clase 2), filtrando partículas diminutas
+        yellow_comps: list[tuple[np.ndarray, float]] = []
+        num_y, labels_y, stats_y, _ = cv2.connectedComponentsWithStats(y_u8, connectivity=8)
+        for comp_id in range(1, num_y):
+            if int(stats_y[comp_id, cv2.CC_STAT_AREA]) >= 18:
+                comp_mask = labels_y == comp_id
+                ys, xs = np.where(comp_mask)
+                yellow_comps.append((comp_mask, float(np.mean(x_norm[ys, xs]))))
+
+        # Blanco: marcas transversales (sendas / pare) -> otras (3); el resto son líneas
+        # longitudinales que se ubican después según su posición relativa.
+        white_lines: list[tuple[np.ndarray, float]] = []
         num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(w_u8, connectivity=8)
         for comp_id in range(1, num_labels):
             area = int(stats[comp_id, cv2.CC_STAT_AREA])
@@ -425,8 +464,6 @@ class ClassicPaintSegmenter(PaintSegmenter):
             mean_x_norm = float(np.mean(x_norm[ys, xs]))
             mean_trap_w = float(np.mean(trap_w[ys, 0]))
             bbox_area = max(1, comp_w * comp_h)
-
-            # Marcas transversales anchas y compactas (sendas / pare) -> otras (3)
             is_transverse = (
                 comp_w > max(36, int(mean_trap_w * 0.18))
                 and comp_w > 2.4 * max(1, comp_h)
@@ -434,30 +471,34 @@ class ClassicPaintSegmenter(PaintSegmenter):
             )
             if is_transverse:
                 work_classes[comp_mask] = 3
-            # Bandas laterales -> borde (1)
-            elif mean_x_norm <= 0.30 or mean_x_norm >= 0.64:
-                work_classes[comp_mask] = 1
-            # Banda central -> eje (2)
             else:
+                white_lines.append((comp_mask, mean_x_norm))
+
+        for comp_mask, _x in yellow_comps:
+            work_classes[comp_mask] = 2
+        for comp_mask, side in _classify_white_lines(white_lines, yellow_comps):
+            if side == "eje":
                 work_classes[comp_mask] = 2
+            else:
+                work_classes[comp_mask] = 1
+                side_map[comp_mask] = 1 if side == "izquierdo" else 2
 
-        # Amarillo siempre se asigna a eje (clase 2), filtrando partículas diminutas
-        num_y, labels_y, stats_y, _ = cv2.connectedComponentsWithStats(y_u8, connectivity=8)
-        for comp_id in range(1, num_y):
-            if int(stats_y[comp_id, cv2.CC_STAT_AREA]) >= 18:
-                work_classes[labels_y == comp_id] = 2
+        # Continuidad visible estimada (%) por filas del trapecio, solo sobre filas evaluables
+        roi_rows = slice(y_top_px, y_bot_px + 1)
+        roi_slice = work_classes[roi_rows, :]
+        side_slice = side_map[roi_rows, :]
+        x_roi = np.broadcast_to(x_norm[roi_rows, :], roi_slice.shape)
+        l_roi = l_chan[roi_rows, :]
+        eval_left = _evaluable_rows(l_roi, (x_roi >= 0.0) & (x_roi < 0.5))
+        eval_right = _evaluable_rows(l_roi, (x_roi >= 0.5) & (x_roi <= 1.0))
+        eval_center = _evaluable_rows(l_roi, (x_roi >= 0.3) & (x_roi <= 0.7))
 
-        # Continuidad visible estimada (%) medida en filas dentro del trapecio ROI
-        roi_slice = work_classes[y_top_px : y_bot_px + 1, :]
-        roi_rows = max(1, roi_slice.shape[0])
-        edge_pct = round(
-            min(100.0, (float((np.sum(roi_slice == 1, axis=1) >= 2).sum()) / roi_rows) * 100.0),
-            2,
-        )
-        center_pct = round(
-            min(100.0, (float((np.sum(roi_slice == 2, axis=1) >= 2).sum()) / roi_rows) * 100.0),
-            2,
-        )
+        left_pct = _row_continuity(np.sum(side_slice == 1, axis=1) >= 2, eval_left)
+        right_pct = _row_continuity(np.sum(side_slice == 2, axis=1) >= 2, eval_right)
+        center_pct = _row_continuity(np.sum(roi_slice == 2, axis=1) >= 2, eval_center)
+        sides = [v for v in (left_pct, right_pct) if v is not None]
+        edge_pct = round(sum(sides) / len(sides), 2) if sides else None
+
         other_cols_mask = (np.sum(roi_slice == 3, axis=0) >= 2)
         other_pct = round(
             min(100.0, (float(other_cols_mask.sum()) / float(max(1, work_w))) * 100.0),
@@ -479,7 +520,86 @@ class ClassicPaintSegmenter(PaintSegmenter):
             center_line_continuity_pct=center_pct,
             other_marking_continuity_pct=other_pct,
             estimation_note=CLASSIC_PAINT_ESTIMATION_NOTE,
+            edge_left_pct=left_pct,
+            edge_right_pct=right_pct,
         )
+
+
+# Una fila es evaluable si en su franja la luminancia mediana no es casi negra ni saturada.
+_EVAL_MIN_L = 20.0
+_EVAL_MAX_L = 240.0
+# Un lado es evaluable si al menos la mitad de sus filas lo son.
+_EVAL_MIN_ROWS_RATIO = 0.5
+# Separación mínima (en ancho de trapecio) entre líneas para considerarlas distintas.
+_LINE_GROUP_GAP = 0.12
+
+
+def _evaluable_rows(l_roi: np.ndarray, band: np.ndarray) -> np.ndarray:
+    """Filas cuya franja se puede leer (ni tapada/oscura ni sobreexpuesta)."""
+    out = np.zeros(l_roi.shape[0], dtype=bool)
+    for i in range(l_roi.shape[0]):
+        vals = l_roi[i][band[i]]
+        if vals.size < 4:
+            continue
+        med = float(np.median(vals))
+        out[i] = _EVAL_MIN_L <= med <= _EVAL_MAX_L
+    return out
+
+
+def _row_continuity(has_line: np.ndarray, evaluable: np.ndarray) -> float | None:
+    """% de filas evaluables con línea; None si el lado no es evaluable."""
+    total = int(evaluable.sum())
+    if total == 0 or total < _EVAL_MIN_ROWS_RATIO * max(1, evaluable.size):
+        return None
+    hits = int((has_line & evaluable).sum())
+    return round(min(100.0, hits / total * 100.0), 2)
+
+
+def _classify_white_lines(
+    white_lines: list[tuple[np.ndarray, float]],
+    yellow_comps: list[tuple[np.ndarray, float]],
+) -> list[tuple[np.ndarray, str]]:
+    """Ubica cada línea blanca longitudinal como borde izquierdo, borde derecho o eje.
+
+    Las líneas se agrupan por posición lateral. Si hay eje amarillo, los blancos a su izquierda
+    son borde izquierdo y a su derecha borde derecho. Sin amarillo: con 3 o más grupos, el de
+    más a la izquierda y el de más a la derecha son los bordes y los del medio son eje; con 2,
+    son los dos bordes si están lejos entre sí, o un borde y el eje si no; con uno solo, se
+    decide por el lado en que cae.
+    """
+    if not white_lines:
+        return []
+    if yellow_comps:
+        center_x = float(np.mean([x for _m, x in yellow_comps]))
+        return [(m, "izquierdo" if x < center_x else "derecho") for m, x in white_lines]
+
+    ordered = sorted(white_lines, key=lambda t: t[1])
+    groups: list[list[tuple[np.ndarray, float]]] = [[ordered[0]]]
+    for item in ordered[1:]:
+        if item[1] - groups[-1][-1][1] > _LINE_GROUP_GAP:
+            groups.append([item])
+        else:
+            groups[-1].append(item)
+    centers = [float(np.mean([x for _m, x in g])) for g in groups]
+
+    labels: list[str]
+    if len(groups) >= 3:
+        labels = ["izquierdo"] + ["eje"] * (len(groups) - 2) + ["derecho"]
+    elif len(groups) == 2:
+        if centers[1] - centers[0] >= 0.45:
+            labels = ["izquierdo", "derecho"]
+        elif abs(centers[0] - 0.5) <= abs(centers[1] - 0.5):
+            labels = ["eje", "derecho"]
+        else:
+            labels = ["izquierdo", "eje"]
+    else:
+        c = centers[0]
+        labels = ["izquierdo" if c < 0.35 else "derecho" if c > 0.65 else "eje"]
+
+    out: list[tuple[np.ndarray, str]] = []
+    for group, label in zip(groups, labels, strict=True):
+        out.extend((m, label) for m, _x in group)
+    return out
 
 
 def load_paint_segmenter(
@@ -549,9 +669,17 @@ def aggregate_paint_segments(
         bin_idx = math.floor((chainage_km + 1e-9) / step_km)
         seg_start = round(bin_idx * step_km, 3)
 
-        buckets[(seg_start, "borde")].append(float(row["edge_line_continuity_pct"]))
-        buckets[(seg_start, "eje")].append(float(row["center_line_continuity_pct"]))
-        buckets[(seg_start, "otras")].append(float(row["other_marking_continuity_pct"]))
+        # Auditoría M-12: los valores null (no evaluable) no entran al promedio.
+        for marking_type, key in (
+            ("borde", "edge_line_continuity_pct"),
+            ("borde_izquierdo", "edge_left_pct"),
+            ("borde_derecho", "edge_right_pct"),
+            ("eje", "center_line_continuity_pct"),
+            ("otras", "other_marking_continuity_pct"),
+        ):
+            value = row.get(key)
+            if value is not None:
+                buckets[(seg_start, marking_type)].append(float(value))
 
     aggregates: list[dict[str, Any]] = []
     for (seg_start, marking_type), values in sorted(buckets.items()):

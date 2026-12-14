@@ -26,8 +26,9 @@ Asegurate de tener abierto **Docker Desktop** y trabajá desde `/Users/gaspar/qu
    - Se conecta automáticamente a `host.docker.internal:54521` / `54522`.
    - Para pintura usa por defecto **`ClassicPaintSegmenter`** (método clásico HSV/Lab, real, sin simulación).
    - Para pavimento:
-     - Si no exportás `MODEL_PATH`, usa **`MockDetector`** y marca todas las corridas como *«Resultado simulado – no es una detección real»*.
+     - Sin `MODEL_PATH` (o si el nombre/versión del modelo no coincide con el que pide la corrida) la detección **falla** con error no recuperable: no se cae al detector simulado (auditoría M-13). `MockDetector` solo se usa si la corrida se crea explícitamente con modelo `mock` (pruebas).
      - Para probar el modelo **RF-DETR ONNX** descargado en `models/` (el directorio `models/` ya se monta en `/app/models:ro` dentro del contenedor), exportá antes:
+       El directorio `models/` está ignorado en git (salvo `.gitkeep` y las plantillas `*.example.json`). Si no tenés el `.json` de metadata, copiá la plantilla versionada: `cp models/rfdetr_rdd2022.example.json models/rfdetr_rdd2022.json`.
        ```zsh
        export MODEL_PATH=/app/models/rfdetr_rdd2022.onnx
        export MODEL_METADATA_PATH=/app/models/rfdetr_rdd2022.json
@@ -66,63 +67,36 @@ Asegurate de tener abierto **Docker Desktop** y trabajá desde `/Users/gaspar/qu
 
 ### 2.2 Relevamiento individual, carga TUS, GPX y mojones de referencia
 1. En `/panel`, tocá **«+ Nuevo relevamiento»** (`/relevamientos/nuevo`).
-2. Elegí la ruta, cargá progresivas estimadas desde/hasta, sentido (`ascendente` / `descendente`), fecha y dejá **`GPX paralelo (iPhone / principal)`** con desfase `0`.
-3. Dentro de `/relevamientos/<id>`:
-   - **Paso 2 · Carga directa reanudable (TUS):** seleccioná o arrastrá el `.MOV` o `.MP4` (si pausás o cortás red, **Reanudar** sigue desde el último fragmento de 6 MiB).
-   - **Paso 2b · GPS externo (GPX) y umbrales:** subí el `.gpx` paralelo y, si querés, ajustá umbrales de nitidez/brillo o el desfase en segundos.
-   - **Paso 2c · Referencia de progresivas (opcional):** elegí el sentido, ubicá **Mojón A** (km del cartel, instante `mm:ss` en el reproductor + **«Usar este instante»**, o coordenada/clic en mapa) y opcionalmente **Mojón B**. Tocá **«Guardar referencia de progresivas»**.
-   - **Paso 3 · Iniciar procesamiento:** dispará la corrida y seguí en vivo los tramos de 2 minutos y la pasada paralela de `render_labeled_video`.
-4. Al pasar a **`Revisión pendiente`**, verificá la tarjeta **«Video rotulado descargable»** (copia MP4 1080p con subtítulos y `SHA-256` del derivado y del original intacto).
-
-### 2.3 Carga en lote (`/relevamientos/lote`)
-1. Desde `/panel` o `/relevamientos/nuevo`, entrá a **Carga en lote** (`/relevamientos/lote`).
-2. Seleccioná varios `.mp4`/`.mov` y varios `.gpx` juntos: se emparejan automáticamente por horario de grabación (o por orden alfabético si falta fecha embebida).
-3. Ajustá pares si hace falta, usá **«Usar el mismo sentido para todos»**, cargá Mojón A/B por par, revisá el resumen y encolá todos los relevamientos.
-
-### 2.4 Resultados, reproductor HUD, mapa y validación (`/relevamientos/[id]/resultados`)
-1. Abrí **«Ver resultados y mapa»** (`/relevamientos/<id>/resultados`).
-2. Probá el **Reproductor con superposición y minimapa**: verificá el HUD (`km XX+XXX`, ruta, sentido, confianza, hora o *«Sin posición GPS»*), la barra clicable (km enteros, Mojón A/B, observaciones) y el minimapa MapLibre sincronizado.
-3. Filtrá por **clase**, **estado** o **confianza mínima**, seleccioná observaciones en el mapa o lista, validalas con **Confirmar**, **Corregir** (incluyendo reclasificación a `parche` o `demarcacion_desgaste`) o **Rechazar** con nota técnica hasta llegar a **`Finalizado`**, y descargá **CSV** y **GeoJSON**.
-
-### 2.5 Demarcación, garantías, línea de tiempo y antes/después
-1. En `/demarcacion`, cargá un trabajo de demarcación (`ruta`, `sentido`, `km_from–km_to`, tipo `borde`/`eje`/`otras`, material, ejecución, fin de garantía, responsable) y comprobá la vinculación automática de relevamientos y los filtros **Vigentes**, **Por vencer (≤ 90 días)** y **Sin relevamiento posterior**.
-2. En `/rutas/<id>/linea-tiempo`, explorá la matriz **tramos de 100 m × fechas**, hacé clic en una celda para ver observaciones + **continuidad visible estimada** de pintura (`Método clásico (umbral de color) – estimación visual`), compará dos fechas detectando tramos críticos soporte ↔ pintura y usá **Lado a lado / Deslizador**.
-
-### 2.6 Informes defendibles (`/informes`), comitente y `/verificar`
-1. En `/informes`, creá un borrador para la ruta y período probados y abrí `/informes/<id>`.
-2. Descargá el PDF borrador y verificá los límites técnicos declarados, los `SHA-256` y las reglas de bloqueo:
-   - Si incluye resultados `mock`, lleva marca de agua **`CONTIENE RESULTADOS SIMULADOS - NO VALIDO COMO EVIDENCIA`** y bloquea emitir.
-   - Si incluye detecciones `internal_review` (como `rfdetr_rdd2022`), también bloquea emitir versión final hasta aprobación administrativa.
-3. Para probar un informe emitido con datos validados/reales aprobados, usá **Emitir versión final (inmutable)**, compartilo por email con `comitente@vial.local` e iniciá sesión como comitente para confirmar que solo ve informes compartidos.
-4. Sin iniciar sesión, abrí `http://localhost:3000/verificar`, arrastrá un archivo original/evidencia/PDF o pegá su `SHA-256` y verificá que responde coincidencia, tipo y fecha sin exponer datos sensibles.
-
----
-
-## 3. Valores normales en cada pantalla
-
-| Concepto | Valor normal esperado |
-| --- | --- |
-| **Muestreo con GPS (~50–80 km/h)** | `1` fotograma cada `3 m` (~`330` fotogramas/km; ~`3.300` en 10 km / 10 min). |
-| **Cobertura GPS con iPhone + GPX paralelo** | `90–100 %`; cortes típicos `1–3 s`; descarte normal en detenciones (`< 3 km/h`) o sombras/desenfoque. |
-| **Caché local vs Storage** | Caché temporal `~300–400 KB/frame` en 1080p o `~1,0–1,8 MB/frame` en 4K; al finalizar queda en **`0 B`** y `survey-frames` conserva solo evidencias agrupadas. |
-| **Segmentación clásica de pintura** | ~`16 ms/fotograma` en CPU (`16,33 ms/fotograma` medidos sobre `RP3404-1-km.mp4`). |
-| **Video rotulado 1080p H.264** | ~`3 min 40 s` (`219,1 s`) para un video de `7,5 min` (`RP3404-1-km.mp4`); ~`4 min 50 s` proyectados para `10 min`. |
-| **Factor de escala `f` (2 mojones)** | Entre `0,95` y `1,05` (fuera de ese rango aparece advertencia). |
-| **Desvío vs mojones de ruta** | `≤ 50 m` (si supera `50 m`, la UI avisa). |
-| **Confianza espacial** | **`B`** entre 2 mojones con hora real (o LRS ≥ 2 mojones); **`C`** con 1 mojón, extrapolación o video sin `creation_time`; **`none`** sin GPS; **nunca `A`**. |
-| **Banners visibles** | Siempre *«Modelo en prueba – resultados no validados»*; además *«Resultado simulado – no es una detección real»* si usó `MockDetector`. |
-
----
-
-## 4. Diagnóstico y ajuste del desfase GPS
+2. Paso 1 · Recorrido: elegí la ruta, el sentido y la fecha, y tocá **«Siguiente»**.
+3. Paso 2 · Archivos: arrastrá el `.MOV`/`.MP4` y el `.gpx` juntos. Esperá el tilde verde de cada uno.
+4. Paso 3 · Mojones (opcional): frená el video frente a un cartel de km, escribí el km y tocá **«Usar este instante»**. El editor completo (coordenada, factor `f`, versiones) está en **«Detalles técnicos»**.
+5. Paso 4 · Procesar: revisá el resumen y tocá **«Procesar»**. Seguí la barra (Subido → Preparando → Analizando → Listo).
+6. Al terminar: **«Ver resultados»**. Si necesitás el video rotulado, tocá **«Generar video rotulado»**: ya no se genera solo.
 
 Cuando la cobertura no coincide, el worker registra el diagnóstico en la tarjeta de la corrida (`/relevamientos/<id>`):
 
-1. **«El GPX no coincide con el horario del video» (alerta roja):** los rangos horarios no se solapan; el worker cae a `1 fotograma/s` (`0 %` cobertura). Copiá el **Desfase sugerido (s)** en **Paso 2b → Desfase (s)**, tocá **Guardar desfase** y luego **Reprocesar**.
-2. **Video sin fecha embebida (`creation_time` ausente, caso `RP3404-1-km.mp4`):** alinea `t = 0` del video con el inicio del GPX (+ capítulos previos + desfase) en **Confianza `C`**. Si el video arrancó `N` segundos después que el GPX, cargá `+N`; si el GPX empezó después, `-N`. En **Paso 2c**, si los mojones detectan un desfase horario probable, la UI lo sugiere pero requiere clic explícito en **«Aplicar desfase sugerido»**.
+1. **«El GPX no coincide con el horario del video» (alerta roja):** los rangos horarios no se solapan; el worker cae a `1 fotograma/s` (`0 %` cobertura). El aviso ofrece **«Usar el desfase sugerido y volver a procesar»**; también se puede cargar a mano en **Detalles técnicos → Desfase video ↔ GPX (s)**.
+2. **Video sin fecha embebida (`creation_time` ausente, caso `RP3404-1-km.mp4`):** alinea `t = 0` del video con el inicio del GPX (+ capítulos previos + desfase) en **Confianza `C`**. Si el video arrancó `N` segundos después que el GPX, cargá `+N`; si el GPX empezó después, `-N`. En **Detalles técnicos → mojones**, si los mojones detectan un desfase horario probable, la UI lo sugiere pero requiere clic explícito en **«Aplicar desfase sugerido»**.
 3. **«Solapamiento parcial» (alerta amarilla):** parte del video quedó sin track GPX; los tramos cubiertos muestrean cada `3 m` y los descubiertos caen a `1 s` sin mapa.
 
 ---
+
+### 2.x Validación de muchos deterioros (`/relevamientos/<id>/resultados`)
+1. Entrá como validador o admin. Arriba aparece **«Revisión de deterioros»** con las bandejas Alta, Media, Baja y Zonas y sus contadores.
+2. **Alta:** recorré la grilla hasta el final, desmarcá las que estén mal y tocá **«Confirmar las N marcadas»**. Las desmarcadas aparecen en **«Revisar de a una las N desmarcadas»**.
+3. **Media/Baja:** usá C, D, 1–4 y las flechas; la barra muestra el avance de la bandeja.
+4. **Zonas:** elegí una zona, mirá las 4 fotos y confirmá o descartá toda la zona.
+5. Tocá un km en el mapa: las bandejas se filtran a ese km.
+6. **«Cerrar revisión»**: confirmá y verificá que la corrida pasa a `Finalizado` y que lo pendiente figura como «No revisado» (filtro de estado).
+7. En la ficha, el historial muestra el método de cada validación; en el PDF del informe, las zonas salen como tramos y el anexo lista los métodos.
+
+### 2.y Severidad visual, medidas e índice
+1. En la ficha de una detección: la severidad empieza en «Sin asignar». Elegí Media y guardá; el historial la muestra. Abrí **«Guía de severidad»** y verificá los criterios de la clase.
+2. En la grilla (Alta) elegí **«Severidad para las marcadas»** antes de confirmar; en la revisión rápida, tocá Baja/Media/Alta antes de C.
+3. En una detección donde se vean el eje y el borde del carril aparece **«Medidas estimadas de apoyo»**; donde falta una línea, no aparece nada.
+4. Exportá el CSV: tiene `severidad_asignada` y `confianza_deteccion`, y ya no tiene columnas de severidad sugerida.
+5. En `/rutas/<id>/linea-tiempo`, las celdas con observaciones validadas muestran **«Índice N»**; al tocarla, el detalle explica la categoría y si es parcial.
+6. Para cargar fotos de ejemplo: copialas a `web/public/severidad/<RDD>/` y listalas en `web/src/config/severity-guide.json`.
 
 ## 5. Límites técnicos y estado vigente
 

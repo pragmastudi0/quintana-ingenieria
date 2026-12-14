@@ -47,6 +47,8 @@ export interface ObservationMapRow {
   survey_timestamp_ms: number;
   lat: number | null;
   lon: number | null;
+  validation_method?: string | null;
+  zone_id?: string | null;
 }
 
 export interface ObservationValidationRow {
@@ -58,6 +60,8 @@ export interface ObservationValidationRow {
   technical_note: string | null;
   validated_by: string;
   validated_at: string;
+  method?: string | null;
+  zone_id?: string | null;
 }
 
 export interface TrackLineGeoJson {
@@ -65,9 +69,19 @@ export interface TrackLineGeoJson {
   coordinates: number[][];
 }
 
+// Auditoría M-04: una celda de texto que empieza con = + - @ (o tab / retorno) se abre como
+// fórmula en Excel o Sheets. Se antepone un apóstrofo. Los números (p. ej. latitudes
+// negativas) no se tocan.
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+
+export function neutralizeCsvFormula(str: string): string {
+  return FORMULA_PREFIX.test(str) && !PLAIN_NUMBER.test(str) ? `'${str}` : str;
+}
+
 function escapeCsvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
-  const str = String(value);
+  const str = neutralizeCsvFormula(String(value));
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -75,11 +89,30 @@ function escapeCsvCell(value: unknown): string {
 }
 
 export const VALIDATION_STATUS_LABELS: Record<string, string> = {
-  detectado_por_ia: "Detectado por IA",
+  detectado_por_ia: "Para revisar",
   confirmado: "Confirmado",
   corregido: "Corregido",
-  rechazado: "Rechazado",
+  rechazado: "Descartado",
+  no_revisado: "No revisado",
 };
+
+/** Cómo se registró cada validación (trazabilidad). */
+export const VALIDATION_METHOD_LABELS: Record<string, string> = {
+  individual: "Individual",
+  grilla: "Grilla",
+  zona: "Zona",
+  cierre: "Cierre de revisión",
+};
+
+/**
+ * Severidad visual asignada por el ingeniero al validar (opcional). Solo existe si la
+ * observación fue confirmada o corregida. Nunca se deriva de la confianza de la detección.
+ */
+function validatedSeverity(row: ObservationMapRow): string | null {
+  return row.validation_status === "confirmado" || row.validation_status === "corregido"
+    ? row.effective_severity
+    : null;
+}
 
 export function observationsToCsv(rows: ObservationMapRow[]): string {
   const headers = [
@@ -88,8 +121,8 @@ export function observationsToCsv(rows: ObservationMapRow[]): string {
     "clase_ia",
     "clase_efectiva",
     "estado_validacion",
-    "severidad_efectiva",
-    "confianza",
+    "severidad_asignada",
+    "confianza_deteccion",
     "progresiva_estimada_km",
     "progresiva_es_estimada",
     "confianza_espacial",
@@ -112,7 +145,7 @@ export function observationsToCsv(rows: ObservationMapRow[]): string {
       row.class_code,
       row.effective_class_code,
       row.validation_status,
-      row.effective_severity ?? "",
+      validatedSeverity(row) ?? "",
       Number(row.confidence).toFixed(4),
       row.chainage_km !== null ? Number(row.chainage_km).toFixed(3) : "",
       row.chainage_is_estimated ? "true" : "false",
@@ -171,8 +204,8 @@ export function observationsToGeoJson(
         effective_class_code: row.effective_class_code,
         effective_class_label: row.effective_class_label,
         validation_status: row.validation_status,
-        effective_severity: row.effective_severity,
-        confidence: Number(row.confidence),
+        assigned_severity: validatedSeverity(row),
+        detection_confidence: Number(row.confidence),
         chainage_km: row.chainage_km,
         chainage_is_estimated: row.chainage_is_estimated,
         position_confidence: row.position_confidence,

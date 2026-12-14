@@ -13,6 +13,8 @@ import onnxruntime as ort
 
 from vial_worker.config import WorkerSettings
 
+EXPECTED_RDD_CLASSES: tuple[str, ...] = ("D00", "D10", "D20", "D40")
+
 # Primer modelo entrenado (Hito 1.4): estrictamente D00, D10, D20 y D40 (nada de parche).
 RDD_TO_INDICATOR: dict[str, tuple[str, str]] = {
     "D00": ("fisura_longitudinal", "fisuras"),
@@ -20,6 +22,18 @@ RDD_TO_INDICATOR: dict[str, tuple[str, str]] = {
     "D20": ("piel_de_cocodrilo", "fisuras"),
     "D40": ("bache", "baches"),
 }
+
+
+class InvalidModelMetadataError(ValueError):
+    """Error no recuperable cuando el JSON de metadatos del modelo ONNX es inválido."""
+
+
+class DetectorUnavailableError(RuntimeError):
+    """Error no recuperable: el detector que pide la corrida no está disponible en este worker.
+
+    Auditoría M-13: el detector queda fijo por corrida. Nunca se cae al simulado ni se usa
+    otro modelo u otra versión que la pedida.
+    """
 
 _FORBIDDEN_LICENSE_TOKENS = ("agpl", "non-commercial", "nc-", "by-nc")
 _IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape((1, 1, 3))
@@ -38,7 +52,8 @@ class Detection:
     indicator_group: str
     confidence: float
     bbox_xyxy: tuple[int, int, int, int]
-    proposed_severity: str
+    # Siempre None: la severidad la asigna el ingeniero (no se deriva de la confianza).
+    proposed_severity: str | None
 
 
 @dataclass(frozen=True)
@@ -64,16 +79,6 @@ class Detector(ABC):
     @abstractmethod
     def detect(self, bgr: np.ndarray, *, frame_key: str) -> list[Detection]:
         raise NotImplementedError
-
-
-def _severity_for_confidence(confidence: float, rdd_code: str) -> str:
-    if rdd_code == "D40" and confidence >= 0.78:
-        return "alta"
-    if confidence >= 0.85:
-        return "alta"
-    if confidence >= 0.68:
-        return "media"
-    return "baja"
 
 
 class MockDetector(Detector):
@@ -147,7 +152,7 @@ class MockDetector(Detector):
                 indicator_group=indicator_group,
                 confidence=confidence,
                 bbox_xyxy=(x1, y1, x2, y2),
-                proposed_severity=_severity_for_confidence(confidence, rdd_code),
+                proposed_severity=None,  # la severidad la asigna el ingeniero al validar
             )
         ]
 
@@ -172,38 +177,59 @@ class OnnxDetector(Detector):
                 f"Falta el archivo de metadatos del modelo ONNX en {meta_path}"
             )
 
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise InvalidModelMetadataError(
+                f"Metadatos de modelo inválidos ({meta_path.name}): JSON mal formado ({exc})."
+            ) from exc
+        if not isinstance(meta, dict):
+            raise InvalidModelMetadataError(
+                f"Metadatos de modelo inválidos ({meta_path.name}): el JSON debe ser un objeto."
+            )
+
         license_name = str(meta.get("license") or meta.get("license_name") or "").strip()
         lower_lic = license_name.lower()
         if any(tok in lower_lic for tok in _FORBIDDEN_LICENSE_TOKENS):
-            raise ValueError(
+            raise InvalidModelMetadataError(
                 f"Licencia no permitida para modelo ONNX: {license_name}"
             )
 
-        raw_classes = list(meta.get("classes") or [])
-        if not raw_classes:
-            raise ValueError("El archivo de metadatos del modelo debe definir 'classes'")
-        allowed_classes: list[str] = []
-        for cls_name in raw_classes:
-            code = str(cls_name).strip().upper()
-            if code in RDD_TO_INDICATOR:
-                allowed_classes.append(code)
-            elif code == "PARCHE":
-                continue
-        if not allowed_classes:
-            raise ValueError(
-                "El modelo ONNX no contiene ninguna clase válida de Etapa 1 (D00, D10, D20, D40)"
+        raw_classes = meta.get("classes")
+        if not isinstance(raw_classes, list) or not raw_classes:
+            raise InvalidModelMetadataError(
+                "El archivo de metadatos del modelo debe definir 'classes' como "
+                f"{list(EXPECTED_RDD_CLASSES)} en ese orden."
+            )
+        normalized_classes = [str(cls_name).strip().upper() for cls_name in raw_classes]
+        expected_classes = list(EXPECTED_RDD_CLASSES)
+        if normalized_classes != expected_classes:
+            raise InvalidModelMetadataError(
+                "El archivo de metadatos del modelo debe declarar exactamente las clases "
+                f"{expected_classes} en ese orden; recibido: {normalized_classes}."
             )
 
-        self._raw_classes = [str(c).strip().upper() for c in raw_classes]
+        if "class_index_offset" not in meta:
+            raise InvalidModelMetadataError(
+                "El archivo de metadatos del modelo debe definir 'class_index_offset' "
+                "(entero >= 0, típicamente 0 para RF-DETR)."
+            )
+        raw_offset = meta.get("class_index_offset")
+        if not isinstance(raw_offset, int) or isinstance(raw_offset, bool) or raw_offset < 0:
+            raise InvalidModelMetadataError(
+                "El campo 'class_index_offset' en los metadatos del modelo debe ser un entero >= 0 "
+                f"(recibido: {raw_offset!r})."
+            )
+
+        self._raw_classes = normalized_classes
         self._input_size = tuple(int(v) for v in (meta.get("input_size") or [640, 640]))[:2]
         self._output_format = str(meta.get("output_format") or "auto").strip().lower()
         self._normalization = str(meta.get("normalization") or "auto").strip().lower()
-        self._class_index_offset = int(meta.get("class_index_offset", 0))
+        self._class_index_offset = raw_offset
         threshold = (
             float(confidence_threshold_override)
             if confidence_threshold_override is not None
-            else float(meta.get("confidence_threshold", 0.35))
+            else float(meta.get("confidence_threshold", 0.25))
         )
         lic_status = str(meta.get("license_status") or "internal_review")
         if lic_status not in ("internal_review", "verified"):
@@ -214,7 +240,7 @@ class OnnxDetector(Detector):
             model_version=str(meta.get("model_version") or "0.1.0"),
             license_status=lic_status,
             is_simulated=False,
-            classes=tuple(allowed_classes),
+            classes=EXPECTED_RDD_CLASSES,
             confidence_threshold=threshold,
             license_name=license_name or "Apache-2.0 / internal_review",
         )
@@ -325,7 +351,7 @@ class OnnxDetector(Detector):
                     indicator_group=indicator_group,
                     confidence=conf,
                     bbox_xyxy=(x1, y1, x2, y2),
-                    proposed_severity=_severity_for_confidence(conf, rdd_code),
+                    proposed_severity=None,  # la severidad la asigna el ingeniero al validar
                 )
             )
         return detections
@@ -376,7 +402,7 @@ class OnnxDetector(Detector):
                     indicator_group=indicator_group,
                     confidence=conf,
                     bbox_xyxy=(x1, y1, x2, y2),
-                    proposed_severity=_severity_for_confidence(conf, rdd_code),
+                    proposed_severity=None,  # la severidad la asigna el ingeniero al validar
                 )
             )
         return detections
@@ -388,36 +414,63 @@ def load_detector(
     requested_model_name: str | None = None,
     requested_model_version: str | None = None,
 ) -> Detector:
-    """Devuelve OnnxDetector si hay MODEL_PATH válido y no se pidió mock; sino MockDetector."""
+    """Carga exactamente el detector que pide la corrida.
+
+    Solo una corrida pedida explícitamente como «mock» usa el detector simulado. Para un modelo
+    real, si no hay MODEL_PATH válido o el nombre/versión de sus metadatos no coincide con lo
+    pedido, falla con DetectorUnavailableError (no recuperable) en vez de caer al simulado.
+    """
     if requested_model_name == "mock":
         return MockDetector(model_version=requested_model_version or "0.1.0")
 
-    if settings.model_path:
-        model_file = Path(settings.model_path)
-        if model_file.is_file():
-            try:
-                return OnnxDetector(
-                    model_file,
-                    settings.model_metadata_path,
-                    confidence_threshold_override=settings.model_confidence_threshold,
-                )
-            except Exception as exc:
-                return MockDetector(
-                    model_version="0.1.0",
-                    fallback_reason=(
-                        f"No se pudo cargar modelo ONNX en {model_file} ({exc}); "
-                        "usando detector simulado."
-                    ),
-                )
-        return MockDetector(
-            model_version="0.1.0",
-            fallback_reason=(
-                f"No existe MODEL_PATH={model_file}; la corrida usa detector simulado."
-            ),
-        )
+    pedido = requested_model_name or "(sin nombre)"
+    if requested_model_version:
+        pedido = f"{pedido} {requested_model_version}"
 
-    reason = (
-        "No hay modelo ONNX configurado (MODEL_PATH vacío); "
-        "la corrida usa detector simulado."
+    if not settings.model_path:
+        raise DetectorUnavailableError(
+            f"La corrida pide el modelo {pedido} pero el worker no tiene MODEL_PATH configurado."
+        )
+    model_file = Path(settings.model_path)
+    if not model_file.is_file():
+        raise DetectorUnavailableError(
+            f"La corrida pide el modelo {pedido} pero no existe MODEL_PATH={model_file}."
+        )
+    try:
+        detector = OnnxDetector(
+            model_file,
+            settings.model_metadata_path,
+            confidence_threshold_override=settings.model_confidence_threshold,
+        )
+    except InvalidModelMetadataError:
+        raise
+    except Exception as exc:
+        raise DetectorUnavailableError(
+            f"No se pudo cargar el modelo ONNX {model_file} pedido por la corrida ({exc})."
+        ) from exc
+
+    ensure_detector_matches(
+        detector.metadata,
+        requested_model_name=requested_model_name,
+        requested_model_version=requested_model_version,
     )
-    return MockDetector(model_version="0.1.0", fallback_reason=reason)
+    return detector
+
+
+def ensure_detector_matches(
+    metadata: DetectorMetadata,
+    *,
+    requested_model_name: str | None,
+    requested_model_version: str | None,
+) -> None:
+    """Auditoría M-13: el detector cargado debe ser exactamente el que fija la corrida."""
+    if requested_model_name is not None and metadata.model_name != requested_model_name:
+        raise DetectorUnavailableError(
+            f"El detector cargado es {metadata.model_name} {metadata.model_version} y la corrida "
+            f"pide {requested_model_name} {requested_model_version or ''}".rstrip() + "."
+        )
+    if requested_model_version is not None and metadata.model_version != requested_model_version:
+        raise DetectorUnavailableError(
+            f"El detector cargado es {metadata.model_name} {metadata.model_version} y la corrida "
+            f"pide la versión {requested_model_version}."
+        )
