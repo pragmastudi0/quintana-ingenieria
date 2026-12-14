@@ -1,0 +1,16 @@
+{
+  "version": "pre-rediseno",
+  "dispositivo": "celular",
+  "recorrido": "c-ingeniero-video-km",
+  "clics": 3,
+  "campos": 0,
+  "pantallas": 3,
+  "direcciones": [
+    "/panel",
+    "/relevamientos",
+    "/relevamientos/8f68c598-132d-4248-b71f-2921b2102395"
+  ],
+  "salidas": [
+    "http://127.0.0.1:54521/storage/v1/object/sign/survey-derivatives/73ef7f84-7664-44bb-aa7a-27918912d43d/8f68c598-132d-4248-b71f-2921b2102395/7d17c975-4e58-446b-b6db-fad5107da1d7/video-con-km.mp4"
+  ]
+}

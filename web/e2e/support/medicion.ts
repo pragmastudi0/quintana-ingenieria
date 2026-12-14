@@ -21,12 +21,16 @@ export type ResultadoMedicion = {
   campos: number;
   pantallas: number;
   direcciones: string[];
+  /** Direcciones fuera de la app a las que llevó un clic (no cuentan como pantalla). */
+  salidas: string[];
 };
 
 export class Medicion {
   clics = 0;
   campos = 0;
   private direcciones: string[] = [];
+  private salidas: string[] = [];
+  private origen: string | null = null;
 
   constructor(private readonly page: Page) {
     this.registrar(page.url());
@@ -38,6 +42,13 @@ export class Medicion {
   private registrar(url: string) {
     if (!url || url === "about:blank") return;
     const u = new URL(url);
+    // Solo pantallas de la app: si un enlace lleva a otro sitio (por ejemplo, el Storage),
+    // se anota aparte en salidas y no cuenta como pantalla.
+    const origen = this.origen ?? (this.origen = u.origin);
+    if (u.origin !== origen) {
+      this.salidas.push(u.origin + u.pathname);
+      return;
+    }
     const clave = decodeURIComponent(u.pathname + u.search);
     if (this.direcciones[this.direcciones.length - 1] !== clave) this.direcciones.push(clave);
   }
@@ -47,6 +58,7 @@ export class Medicion {
     this.clics = 0;
     this.campos = 0;
     this.direcciones = [];
+    this.salidas = [];
     this.registrar(this.page.url());
   }
 
@@ -91,6 +103,7 @@ export class Medicion {
       campos: this.campos,
       pantallas: this.direcciones.length,
       direcciones: [...this.direcciones],
+      salidas: [...this.salidas],
     };
     // Fuera de web/ por la misma razón que outputDir (ver playwright.config.ts).
     const dir = process.env.E2E_MEDICIONES_DIR ?? path.join(os.tmpdir(), "vial-e2e-mediciones");

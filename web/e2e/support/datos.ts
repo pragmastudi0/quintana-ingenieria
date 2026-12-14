@@ -262,3 +262,19 @@ export async function crearBorradorInforme(titulo: string): Promise<string> {
     await db.end();
   }
 }
+
+/** Mojones de referencia guardados para un relevamiento (en su calibración más reciente). */
+export async function mojonesDe(surveyId: string): Promise<number> {
+  const { db } = await conectar();
+  try {
+    const res = await db.query<{ n: string }>(
+      `select count(*) as n from public.survey_reference_milestones m
+       where m.calibration_id = (select id from public.survey_chainage_calibrations
+                                 where survey_id = $1 order by version desc limit 1)`,
+      [surveyId],
+    );
+    return Number(res.rows[0].n);
+  } finally {
+    await db.end();
+  }
+}

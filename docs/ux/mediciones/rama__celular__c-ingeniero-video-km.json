@@ -1,0 +1,15 @@
+{
+  "version": "rama",
+  "dispositivo": "celular",
+  "recorrido": "c-ingeniero-video-km",
+  "clics": 4,
+  "campos": 0,
+  "pantallas": 4,
+  "direcciones": [
+    "/panel",
+    "/relevamientos",
+    "/relevamientos/3d25afb3-db1c-41f1-a086-003f0233492e",
+    "/relevamientos/3d25afb3-db1c-41f1-a086-003f0233492e?tab=archivos"
+  ],
+  "salidas": []
+}

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { FIXTURES, prepararBase, RUTA_E2E } from "./support/datos";
+import { FIXTURES, mojonesDe, prepararBase, RUTA_E2E } from "./support/datos";
 import { Medicion } from "./support/medicion";
 import { ingresar } from "./support/sesion";
 
@@ -53,6 +53,8 @@ test("operador: Inicio → cargar un recorrido (video + GPX + 1 mojón) → Proc
   await m.clic(page.getByRole("button", { name: "Procesar" }));
 
   await expect(main.getByText("Procesando").first()).toBeVisible();
+  const surveyId = new URL(page.url()).pathname.split("/")[2];
+  await expect.poll(() => mojonesDe(surveyId)).toBe(1);
 
   const r = m.resultado(testInfo, "a-operador-carga");
   testInfo.annotations.push({ type: "medición", description: `${r.clics} clics · ${r.campos} campos · ${r.pantallas} pantallas` });

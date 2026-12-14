@@ -1,0 +1,14 @@
+{
+  "version": "pre-rediseno",
+  "dispositivo": "escritorio",
+  "recorrido": "a-operador-carga",
+  "clics": 9,
+  "campos": 1,
+  "pantallas": 3,
+  "direcciones": [
+    "/panel",
+    "/relevamientos/nuevo",
+    "/relevamientos/fb3b97fc-53b3-4773-a63a-c5a0156ad8f0?paso=2"
+  ],
+  "salidas": []
+}

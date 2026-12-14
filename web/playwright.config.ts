@@ -9,6 +9,14 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const PORT = Number(process.env.E2E_PORT ?? 3210);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`;
+/**
+ * E2E_VERSION=origin-main o pre-rediseno corre solo la medición «antes» de esa versión
+ * (e2e/antes/<versión>.spec.ts) contra un servidor de esa versión (E2E_BASE_URL).
+ */
+const VERSION_ANTERIOR = process.env.E2E_VERSION && process.env.E2E_VERSION !== "rama" ? process.env.E2E_VERSION : null;
+const recorridos = VERSION_ANTERIOR
+  ? { testMatch: new RegExp(`antes/${VERSION_ANTERIOR}\\.spec\\.ts$`) }
+  : { testIgnore: [/capturas\.spec\.ts$/, /antes\//] };
 
 export default defineConfig({
   testDir: "./e2e",
@@ -34,12 +42,12 @@ export default defineConfig({
   projects: [
     {
       name: "escritorio",
-      testIgnore: /capturas\.spec\.ts$/,
+      ...recorridos,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
     },
     {
       name: "celular",
-      testIgnore: /capturas\.spec\.ts$/,
+      ...recorridos,
       use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     },
     {

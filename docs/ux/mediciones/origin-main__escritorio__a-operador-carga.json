@@ -1,0 +1,14 @@
+{
+  "version": "origin-main",
+  "dispositivo": "escritorio",
+  "recorrido": "a-operador-carga",
+  "clics": 9,
+  "campos": 1,
+  "pantallas": 3,
+  "direcciones": [
+    "/panel",
+    "/relevamientos/nuevo",
+    "/relevamientos/8a725532-a4f5-45dd-a8c0-16aff1243faf"
+  ],
+  "salidas": []
+}

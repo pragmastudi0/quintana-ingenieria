@@ -1,0 +1,17 @@
+{
+  "version": "origin-main",
+  "dispositivo": "escritorio",
+  "recorrido": "b-ingeniero-revision-informe",
+  "clics": 35,
+  "campos": 2,
+  "pantallas": 6,
+  "direcciones": [
+    "/panel",
+    "/relevamientos/89ac136d-170b-4e1f-abd1-2a7588d9d772",
+    "/relevamientos/89ac136d-170b-4e1f-abd1-2a7588d9d772/resultados",
+    "/panel",
+    "/informes",
+    "/informes/7d7d7f34-5bf7-4f85-b1f9-6c44dd6c3245"
+  ],
+  "salidas": []
+}

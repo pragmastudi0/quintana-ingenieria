@@ -1,0 +1,15 @@
+{
+  "version": "rama",
+  "dispositivo": "celular",
+  "recorrido": "b-ingeniero-revision-informe",
+  "clics": 10,
+  "campos": 2,
+  "pantallas": 4,
+  "direcciones": [
+    "/panel",
+    "/revision",
+    "/informes",
+    "/informes/c7513077-ac9d-44aa-8ad8-2dd40d1e1532"
+  ],
+  "salidas": []
+}

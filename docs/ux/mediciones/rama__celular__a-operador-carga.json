@@ -1,0 +1,15 @@
+{
+  "version": "rama",
+  "dispositivo": "celular",
+  "recorrido": "a-operador-carga",
+  "clics": 9,
+  "campos": 1,
+  "pantallas": 4,
+  "direcciones": [
+    "/panel",
+    "/relevamientos/nuevo",
+    "/relevamientos/d8849fb1-db6a-4812-a797-a23b3a906add?paso=2",
+    "/relevamientos/d8849fb1-db6a-4812-a797-a23b3a906add?tab=resumen"
+  ],
+  "salidas": []
+}
