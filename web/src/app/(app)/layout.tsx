@@ -1,6 +1,7 @@
 import { AppNav } from "@/components/shell/AppNav";
 import { getActiveOrgForPage } from "@/lib/active-org-server";
 import { ROLE_LABELS } from "@/lib/nav";
+import { fetchPendingReview } from "@/lib/review-pending";
 import { canValidate } from "@/lib/roles";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -25,12 +26,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   let pendingCount = 0;
   if (active && canValidate(role)) {
-    const { count } = await supabase
-      .from("observations_with_status")
-      .select("id", { count: "exact", head: true })
-      .eq("org_id", active.org_id)
-      .eq("validation_status", "detectado_por_ia");
-    pendingCount = count ?? 0;
+    pendingCount = (await fetchPendingReview(supabase, active.org_id)).total;
   }
 
   return (

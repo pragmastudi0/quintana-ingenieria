@@ -32,6 +32,7 @@ import {
   type ResumableUploadHandle,
 } from "@/lib/tus-upload";
 import {
+  labeledVideoDownloadName,
   readBrowserVideoMetadata,
   readMp4CreationTimeMs,
   sortAndAssignChapters,
@@ -338,7 +339,7 @@ export function SurveyUploadWorkspace({
         (freshDerivatives as VideoDerivativeSummary[]).map(async (d) => {
           const { data: urlData } = await supabase.storage
             .from("survey-derivatives")
-            .createSignedUrl(d.storage_path, 3600);
+            .createSignedUrl(d.storage_path, 3600, { download: labeledVideoDownloadName(d.created_at) });
           return {
             ...d,
             signed_url: urlData?.signedUrl ?? null,

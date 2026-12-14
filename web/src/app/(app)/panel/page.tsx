@@ -5,6 +5,7 @@ import type { HomeSurvey } from "@/components/home/SurveyList";
 import { getActiveOrgForPage } from "@/lib/active-org-server";
 import { formatChainageLabel } from "@/lib/domain";
 import { criticalSegmentsFrom } from "@/lib/home-data";
+import { fetchPendingReview } from "@/lib/review-pending";
 import { canValidate } from "@/lib/roles";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -70,18 +71,12 @@ export default async function InicioPage() {
   if (isOperator) surveyQuery = surveyQuery.eq("created_by", user.id);
   const { data: surveyRows } = await surveyQuery;
 
-  const pendingBySurvey = new Map<string, number>();
+  let pendingBySurvey = new Map<string, number>();
   let pendingCount = 0;
   if (reviewer) {
-    const { data: pend } = await supabase
-      .from("observations_with_status")
-      .select("survey_id")
-      .eq("org_id", orgId)
-      .eq("validation_status", "detectado_por_ia");
-    for (const r of (pend ?? []) as Array<{ survey_id: string }>) {
-      pendingBySurvey.set(r.survey_id, (pendingBySurvey.get(r.survey_id) ?? 0) + 1);
-      pendingCount += 1;
-    }
+    const pending = await fetchPendingReview(supabase, orgId);
+    pendingBySurvey = pending.bySurvey;
+    pendingCount = pending.total;
   }
 
   const surveys: HomeSurvey[] = ((surveyRows ?? []) as SurveyRow[]).map((s) => {

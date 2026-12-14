@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { getActiveOrgForPage } from "@/lib/active-org-server";
 import { formatChainageLabel } from "@/lib/domain";
+import { fetchPendingReview } from "@/lib/review-pending";
 import { canOperate, canValidate } from "@/lib/roles";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -44,17 +45,9 @@ export default async function SurveysListPage() {
     .order("survey_date", { ascending: false })
     .order("created_at", { ascending: false });
 
-  const pendingBySurvey = new Map<string, number>();
-  if (canValidate(role)) {
-    const { data: pend } = await supabase
-      .from("observations_with_status")
-      .select("survey_id")
-      .eq("org_id", active.org_id)
-      .eq("validation_status", "detectado_por_ia");
-    for (const r of (pend ?? []) as Array<{ survey_id: string }>) {
-      pendingBySurvey.set(r.survey_id, (pendingBySurvey.get(r.survey_id) ?? 0) + 1);
-    }
-  }
+  const pendingBySurvey = canValidate(role)
+    ? (await fetchPendingReview(supabase, active.org_id)).bySurvey
+    : new Map<string, number>();
 
   const one = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? (v[0] ?? null) : v);
   const rows: HomeSurvey[] = ((data ?? []) as SurveyRow[]).map((s) => {
