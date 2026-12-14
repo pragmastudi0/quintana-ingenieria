@@ -10,6 +10,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    // Las pruebas E2E (web/e2e) son de Playwright: se corren con `pnpm e2e`.
+    exclude: ["**/node_modules/**", "e2e/**"],
   },
   resolve: {
     alias: {
