@@ -8,15 +8,13 @@ import pytest
 
 from vial_worker.queue import QueueClient
 
-DEFAULT_DB_URL = "postgresql://postgres:postgres@127.0.0.1:54522/postgres"
+DATABASE_URL = os.environ.get("DATABASE_URL")
 
 
-def _db_url() -> str:
-    return os.environ.get("DATABASE_URL") or DEFAULT_DB_URL
-
-
+@pytest.mark.skipif(not DATABASE_URL, reason="requiere DATABASE_URL (la compuerta lo define)")
 def test_project_point_on_route_with_and_without_milestones() -> None:
-    db_url = _db_url()
+    assert DATABASE_URL is not None
+    db_url = DATABASE_URL
     queue = QueueClient(db_url)
 
     org_id = uuid4()

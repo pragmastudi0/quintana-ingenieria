@@ -582,6 +582,7 @@ class _BoxDetector(Detector):
         return []
 
 
+@pytest.mark.skipif(not DATABASE_URL, reason="requiere DATABASE_URL (la compuerta lo define)")
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg requerido")
 def test_m14_b06_two_detect_jobs_close_the_run_and_group_across_segments(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

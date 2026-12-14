@@ -57,7 +57,7 @@ jobs:
         run: uv run pytest
 
   supabase-db-tests:
-    name: Supabase DB (pgTAP + Worker Queue Integration)
+    name: Supabase DB (pgTAP + Worker DB Integration)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -73,13 +73,13 @@ jobs:
         run: supabase test db
       - name: Ensure FFmpeg is installed
         run: command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-      - name: Run worker queue integration tests (a-f)
+      - name: Run worker tests against the database
         working-directory: worker
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54522/postgres
         run: |
           uv sync --dev --frozen
-          uv run pytest -v tests/test_queue_integration.py
+          uv run pytest -v
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
