@@ -1,6 +1,6 @@
 # Rediseño UX/UI
 
-Estado: **Implementado (PR #1)**, sin mergear a `main`. Propuesta aprobada el 2026-12-11 con las decisiones de §7; las 8 partes de §8 están hechas y la prueba final de antes y después está en §9.
+Estado: **Implementado (PR #1)**, mergeado a `main` el 2026-12-14; la prueba final y sus arreglos van en el PR #2. Propuesta aprobada el 2026-12-11 con las decisiones de §7; las 8 partes de §8 están hechas y la prueba final de antes y después está en §9.
 Alcance: solo interfaz. No cambian la lógica, la base, las RPC ni la seguridad (RLS, roles, emisión por servidor). Todo lo que hoy funciona sigue funcionando, en otro lugar o con otro nombre.
 
 Objetivo medible: un operador carga un recorrido y un ingeniero revisa y emite un informe **sin ayuda y sin ver un término técnico**.
@@ -407,7 +407,7 @@ La medición «antes» se toma sobre el estado actual al comenzar el Paso 3.
 | 6. Resto de las pantallas | `7d74919` | `/rutas/[id]/linea-tiempo` redirige a la pestaña Evolución. |
 | 7. Lenguaje del usuario y test de términos prohibidos | `d6d460d` | |
 | 8. Borradores de informe para el ingeniero (§7.4) | `661d947` | Migración, pgTAP y el mismo control en el route handler. |
-| Prueba final y arreglos que encontró | `427a4b8`, `4448301` y el commit de este documento | Ver §9.3. |
+| Prueba final y arreglos que encontró | `427a4b8`, `4448301`, `be01a92` (PR #2) | Ver §9.3. |
 
 El PR #1 también trae el cierre de la auditoría (tandas 0 a 4), el asistente de 4 pasos (`5aafb76`), la grilla y las bandejas de revisión (`e33f4bf`) y la severidad visual (`2776e2e`), que son anteriores al rediseño.
 
@@ -417,7 +417,7 @@ Pruebas E2E con Playwright (`web/e2e`, cómo correrlas en [GUIA_DE_PRUEBA.md](GU
 
 - **origin/main** (`b5e7469`): lo que está publicado hoy, antes de los 27 commits del PR.
 - **Antes del rediseño** (`2776e2e`): el estado al empezar el Paso 3, como define §8. Ya tenía el asistente de 4 pasos y la grilla de revisión.
-- **Después** (rama del PR #1).
+- **Después** (PR #1 más los arreglos del PR #2).
 
 Cada celda es **clics / campos escritos / pantallas**. Clic: botón, enlace, pestaña, opción, archivo elegido o frenar el video. Pantalla: cada dirección distinta de la app por la que pasa el recorrido, incluida la de partida. Escritorio es 1440×900 y celular, 390×844.
 
@@ -444,7 +444,7 @@ Datos crudos de cada medición, con la lista de pantallas: `docs/ux/mediciones/<
 
 ### 9.3 Lo que encontró la prueba final
 
-Arreglado en el PR (`427a4b8`):
+Arreglado en el PR #2 (`427a4b8`):
 
 - **«Descargar» del video con kilometraje no descargaba:** abría el video en la misma pestaña. El atributo `download` no funciona con URLs de otro dominio, y el Storage siempre está en otro. Ahora la URL firmada se pide como adjunto.
 - **El contador de Revisión no coincidía con la bandeja:** el menú, Inicio y Relevamientos sumaban deterioros de análisis cancelados, reprocesados o simulados (en la prueba, 170 en el menú contra 10 en la bandeja). Ahora usan la misma regla que la bandeja.
