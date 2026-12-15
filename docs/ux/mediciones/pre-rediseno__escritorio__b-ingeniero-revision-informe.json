@@ -1,0 +1,17 @@
+{
+  "version": "pre-rediseno",
+  "dispositivo": "escritorio",
+  "recorrido": "b-ingeniero-revision-informe",
+  "clics": 11,
+  "campos": 2,
+  "pantallas": 6,
+  "direcciones": [
+    "/panel",
+    "/relevamientos/c582cfd6-beb4-4792-9d25-3dcd0c0ec6b5",
+    "/relevamientos/c582cfd6-beb4-4792-9d25-3dcd0c0ec6b5/resultados",
+    "/panel",
+    "/informes",
+    "/informes/93a670e6-d043-4e7e-bd7b-1764352b35ff"
+  ],
+  "salidas": []
+}

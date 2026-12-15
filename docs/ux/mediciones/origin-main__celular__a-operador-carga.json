@@ -1,0 +1,14 @@
+{
+  "version": "origin-main",
+  "dispositivo": "celular",
+  "recorrido": "a-operador-carga",
+  "clics": 9,
+  "campos": 1,
+  "pantallas": 3,
+  "direcciones": [
+    "/panel",
+    "/relevamientos/nuevo",
+    "/relevamientos/965ac07a-8dab-4a65-b77e-db136171174e"
+  ],
+  "salidas": []
+}

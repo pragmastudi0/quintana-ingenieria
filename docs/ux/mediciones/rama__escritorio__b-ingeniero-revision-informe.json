@@ -1,0 +1,15 @@
+{
+  "version": "rama",
+  "dispositivo": "escritorio",
+  "recorrido": "b-ingeniero-revision-informe",
+  "clics": 9,
+  "campos": 2,
+  "pantallas": 4,
+  "direcciones": [
+    "/panel",
+    "/revision",
+    "/informes",
+    "/informes/c6dbc3e8-f900-4899-89e2-710d27017171"
+  ],
+  "salidas": []
+}

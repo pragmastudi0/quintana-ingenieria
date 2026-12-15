@@ -1,0 +1,17 @@
+{
+  "version": "pre-rediseno",
+  "dispositivo": "celular",
+  "recorrido": "b-ingeniero-revision-informe",
+  "clics": 11,
+  "campos": 2,
+  "pantallas": 6,
+  "direcciones": [
+    "/panel",
+    "/relevamientos/b745bc2b-75c9-4133-bc28-a1591349718e",
+    "/relevamientos/b745bc2b-75c9-4133-bc28-a1591349718e/resultados",
+    "/panel",
+    "/informes",
+    "/informes/4c088cfb-f0b4-4884-96e4-a19ced2dc9ad"
+  ],
+  "salidas": []
+}

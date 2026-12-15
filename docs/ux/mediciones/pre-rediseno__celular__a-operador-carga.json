@@ -1,0 +1,14 @@
+{
+  "version": "pre-rediseno",
+  "dispositivo": "celular",
+  "recorrido": "a-operador-carga",
+  "clics": 9,
+  "campos": 1,
+  "pantallas": 3,
+  "direcciones": [
+    "/panel",
+    "/relevamientos/nuevo",
+    "/relevamientos/3ff5e850-38c0-4a0d-9de5-6f8f85c5ff9c?paso=2"
+  ],
+  "salidas": []
+}

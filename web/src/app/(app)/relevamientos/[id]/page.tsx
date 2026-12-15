@@ -29,6 +29,7 @@ import { formatChainageLabel } from "@/lib/domain";
 import { MARKING_TYPE_LABELS } from "@/lib/warranties";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
+import { labeledVideoDownloadName } from "@/lib/video-files";
 
 export const dynamic = "force-dynamic";
 
@@ -164,7 +165,7 @@ export default async function SurveyDetailPage({
     (rawDerivatives ?? []).map(async (d) => {
       const { data: urlData } = await supabase.storage
         .from("survey-derivatives")
-        .createSignedUrl(d.storage_path, 3600);
+        .createSignedUrl(d.storage_path, 3600, { download: labeledVideoDownloadName(d.created_at) });
       return {
         ...(d as unknown as VideoDerivativeSummary),
         signed_url: urlData?.signedUrl ?? null,

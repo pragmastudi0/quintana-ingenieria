@@ -1,6 +1,6 @@
-# Rediseño UX/UI — Propuesta (Paso 1)
+# Rediseño UX/UI
 
-Estado: **aprobada el 2026-12-11** con las decisiones de §7. Se implementa en las partes de §8.
+Estado: **Implementado (PR #1)**, mergeado a `main` el 2026-12-14; la prueba final y sus arreglos van en el PR #2. Propuesta aprobada el 2026-12-11 con las decisiones de §7; las 8 partes de §8 están hechas y la prueba final de antes y después está en §9.
 Alcance: solo interfaz. No cambian la lógica, la base, las RPC ni la seguridad (RLS, roles, emisión por servidor). Todo lo que hoy funciona sigue funcionando, en otro lugar o con otro nombre.
 
 Objetivo medible: un operador carga un recorrido y un ingeniero revisa y emite un informe **sin ayuda y sin ver un término técnico**.
@@ -388,7 +388,81 @@ Un commit por parte, compuerta completa en cada una y capturas en 1440×900, 102
 
 Los tests existentes que verifican textos que el glosario cambia (por ejemplo «Detectado por IA») se adaptan solo en el texto esperado, manteniendo su intención, y se listan en cada commit.
 
-**Prueba final (antes y después):** recorrer con Playwright, contando clics y pantallas,
+**Prueba final (antes y después):** hecha el 2026-12-14, resultados en §9. Recorrer con Playwright, contando clics y pantallas,
 - operador: «cargar un recorrido» (desde Inicio hasta «Procesando»);
 - ingeniero: «revisar 10 deterioros y generar un borrador de informe».
 La medición «antes» se toma sobre el estado actual al comenzar el Paso 3.
+
+## 9. Estado de la implementación (PR #1)
+
+### 9.1 Commits por parte
+
+| Parte de §8 | Commit | Notas |
+|---|---|---|
+| 1. Sistema de diseño y navegación por rol | `c6b182d` | Incluye Acerca de, Administración › Usuarios y › Modelos (solo lectura, §7.1 y §7.2) y la redirección de `/admin/licencias`. |
+| 2. Inicio por rol | `a336bce` | `/panel` es Inicio. |
+| 3. Asistente de nuevo relevamiento | `78ff7a2` | Aviso de video pesado con datos móviles (§7.6) y «Cargar varios a la vez»; `/relevamientos/lote` redirige. |
+| 4. Ficha con pestañas | `6765e49`, `c2f6a64` | El segundo arregla la ficha, que no abría (lo mostró una captura). `/resultados` redirige. |
+| 5. Revisión global | `a4e5617` | |
+| 6. Resto de las pantallas | `7d74919` | `/rutas/[id]/linea-tiempo` redirige a la pestaña Evolución. |
+| 7. Lenguaje del usuario y test de términos prohibidos | `d6d460d` | |
+| 8. Borradores de informe para el ingeniero (§7.4) | `661d947` | Migración, pgTAP y el mismo control en el route handler. |
+| Prueba final y arreglos que encontró | `427a4b8`, `4448301`, `be01a92` (PR #2) | Ver §9.3. |
+
+El PR #1 también trae el cierre de la auditoría (tandas 0 a 4), el asistente de 4 pasos (`5aafb76`), la grilla y las bandejas de revisión (`e33f4bf`) y la severidad visual (`2776e2e`), que son anteriores al rediseño.
+
+### 9.2 Prueba final: antes y después
+
+Pruebas E2E con Playwright (`web/e2e`, cómo correrlas en [GUIA_DE_PRUEBA.md](GUIA_DE_PRUEBA.md) §1.1). Se midieron tres versiones con los mismos datos y los mismos tres recorridos:
+
+- **origin/main** (`b5e7469`): lo que está publicado hoy, antes de los 27 commits del PR.
+- **Antes del rediseño** (`2776e2e`): el estado al empezar el Paso 3, como define §8. Ya tenía el asistente de 4 pasos y la grilla de revisión.
+- **Después** (PR #1 más los arreglos del PR #2).
+
+Cada celda es **clics / campos escritos / pantallas**. Clic: botón, enlace, pestaña, opción, archivo elegido o frenar el video. Pantalla: cada dirección distinta de la app por la que pasa el recorrido, incluida la de partida. Escritorio es 1440×900 y celular, 390×844.
+
+| Recorrido | Dispositivo | origin/main | Antes del rediseño | Después |
+|---|---|---|---|---|
+| a) Operador: Inicio → cargar un recorrido (video + GPX + 1 mojón) → procesando | escritorio | 9 / 1 / 3 | 9 / 1 / 3 | 9 / 1 / 4 |
+| | celular | 9 / 1 / 3 | 9 / 1 / 3 | 9 / 1 / 4 |
+| b) Ingeniero: revisar 10 deterioros y armar un borrador de informe | escritorio | 35 / 2 / 6 ¹ | 11 / 2 / 6 ¹ | **9 / 2 / 4** |
+| | celular | 35 / 2 / 6 ¹ | 11 / 2 / 6 ¹ | **10 / 2 / 4** |
+| c) Ingeniero: encontrar y descargar el video con kilometraje | escritorio | 3 / 0 / 3 ² | 3 / 0 / 3 ² | 4 / 0 / 4 |
+| | celular | 3 / 0 / 3 ² | 3 / 0 / 3 ² | 4 / 0 / 4 |
+
+¹ En esas versiones el ingeniero no podía crear borradores: el recorrido se midió con el usuario admin. En origin/main tampoco había grilla: cada deterioro era elegirlo, decidir y guardar (3 clics). Las 6 pantallas incluyen volver al Panel para llegar a Informes.
+² «Descargar video rotulado» no descargaba: abría el video en la misma pestaña y el usuario quedaba fuera de la app. Ese paso no se cuenta como pantalla.
+
+**Lectura:**
+
+- **a) Operador:** el esfuerzo es el mismo (9 clics y 1 campo). El asistente ya existía antes del rediseño. La pantalla de más del «después» es la ficha en «Resumen», donde el operador ve «Procesando» después de tocar Procesar.
+- **b) Ingeniero:** con el rediseño pasa de 11 a 9 clics en escritorio (10 en celular, porque Informes está en «Más») y de 6 a 4 pantallas, y lo hace el ingeniero sin depender del admin. Contra origin/main (35 clics), casi toda la diferencia viene de la grilla, que es anterior al rediseño.
+- **c) Video con kilometraje:** cuesta un clic y una pantalla más (la pestaña «Archivos»), pero ahora descarga de verdad y el usuario sigue en la app. El error de descarga estaba en todas las versiones y se arregló en `427a4b8`.
+- **Objetivo de §1:** el operador carga un recorrido y el ingeniero revisa y arma el informe sin ver un término técnico. Los recorridos a) y b) lo cumplen en la interfaz nueva, verificado también por el test de lenguaje (parte 7).
+
+Datos crudos de cada medición, con la lista de pantallas: `docs/ux/mediciones/<versión>__<dispositivo>__<recorrido>.json`.
+
+### 9.3 Lo que encontró la prueba final
+
+Arreglado en el PR #2 (`427a4b8`):
+
+- **«Descargar» del video con kilometraje no descargaba:** abría el video en la misma pestaña. El atributo `download` no funciona con URLs de otro dominio, y el Storage siempre está en otro. Ahora la URL firmada se pide como adjunto.
+- **El contador de Revisión no coincidía con la bandeja:** el menú, Inicio y Relevamientos sumaban deterioros de análisis cancelados, reprocesados o simulados (en la prueba, 170 en el menú contra 10 en la bandeja). Ahora usan la misma regla que la bandeja.
+
+Observaciones menores, sin arreglar (para decidir):
+
+- El contador del menú no se actualiza mientras se revisa en la misma pantalla: se pone al día al cambiar de pantalla.
+- En la ficha, el título del Resumen dice «Listo: N deterioros para revisar» con el total detectado, aunque ya se hayan revisado algunos. Es el texto del diseño (§4.5) y tiene su propio test.
+- En el asistente, la dirección queda en `?paso=2` durante los pasos 3 y 4: si se recarga la página, vuelve al paso 2.
+- En el formulario de Informes, los desplegables (trabajo, ruta y sentido) y las fechas no tienen nombre accesible: un lector de pantalla los anuncia sin etiqueta.
+
+### 9.4 Capturas
+
+En `docs/ux/capturas/<ancho>x<alto>/`, en 1440×900, 1024×768 y 390×844 (JPEG, 2,7 MB en total), generadas con `pnpm e2e:capturas` sobre los datos de prueba:
+
+`01-ingresar`, `02-inicio-operador`, `03-nuevo-relevamiento`, `04-inicio-ingeniero`, `05-relevamientos`, `06-ficha-resumen`, `07-ficha-video-y-mapa`, `08-ficha-deterioros`, `09-ficha-archivos`, `10-revision`, `11-rutas`, `12-ruta-evolucion`, `13-demarcacion`, `14-informes`, `15-informe-borrador`, `16-admin-usuarios`, `17-admin-modelos`, `18-acerca-de`, `19-verificar`.
+
+### 9.5 Pendiente
+
+- **Invitar usuarios y cambiar o quitar roles** (decisión §7.1): hoy Administración › Usuarios es de solo lectura. Es requisito previo al piloto; está detallado en [ESTADO_Y_PROXIMOS_PASOS.md](ESTADO_Y_PROXIMOS_PASOS.md).
+- Las observaciones menores de §9.3.

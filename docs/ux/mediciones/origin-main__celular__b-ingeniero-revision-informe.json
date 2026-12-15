@@ -1,0 +1,17 @@
+{
+  "version": "origin-main",
+  "dispositivo": "celular",
+  "recorrido": "b-ingeniero-revision-informe",
+  "clics": 35,
+  "campos": 2,
+  "pantallas": 6,
+  "direcciones": [
+    "/panel",
+    "/relevamientos/5cc4f179-c740-4187-8ec9-ce78a85f4742",
+    "/relevamientos/5cc4f179-c740-4187-8ec9-ce78a85f4742/resultados",
+    "/panel",
+    "/informes",
+    "/informes/1a0d8520-58e5-4922-b42d-613f46bdee62"
+  ],
+  "salidas": []
+}

@@ -1,0 +1,16 @@
+{
+  "version": "origin-main",
+  "dispositivo": "celular",
+  "recorrido": "c-ingeniero-video-km",
+  "clics": 3,
+  "campos": 0,
+  "pantallas": 3,
+  "direcciones": [
+    "/panel",
+    "/relevamientos",
+    "/relevamientos/ede5125e-ff00-461a-aacd-b130b75bab9f"
+  ],
+  "salidas": [
+    "http://127.0.0.1:54521/storage/v1/object/sign/survey-derivatives/c7a7658b-0b5e-46f3-8d9e-0355edd2c243/ede5125e-ff00-461a-aacd-b130b75bab9f/5bb53d47-fc04-43fa-b19d-315ab04edfa1/video-con-km.mp4"
+  ]
+}

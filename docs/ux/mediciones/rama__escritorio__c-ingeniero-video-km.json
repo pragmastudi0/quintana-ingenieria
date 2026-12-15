@@ -1,0 +1,15 @@
+{
+  "version": "rama",
+  "dispositivo": "escritorio",
+  "recorrido": "c-ingeniero-video-km",
+  "clics": 4,
+  "campos": 0,
+  "pantallas": 4,
+  "direcciones": [
+    "/panel",
+    "/relevamientos",
+    "/relevamientos/9df2f4b9-5491-4cca-bca4-aaf0f280e5d4",
+    "/relevamientos/9df2f4b9-5491-4cca-bca4-aaf0f280e5d4?tab=archivos"
+  ],
+  "salidas": []
+}

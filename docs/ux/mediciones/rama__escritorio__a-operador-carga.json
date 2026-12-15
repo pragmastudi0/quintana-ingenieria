@@ -1,0 +1,15 @@
+{
+  "version": "rama",
+  "dispositivo": "escritorio",
+  "recorrido": "a-operador-carga",
+  "clics": 9,
+  "campos": 1,
+  "pantallas": 4,
+  "direcciones": [
+    "/panel",
+    "/relevamientos/nuevo",
+    "/relevamientos/56638b0c-260d-46f3-b04a-4e4828865c54?paso=2",
+    "/relevamientos/56638b0c-260d-46f3-b04a-4e4828865c54?tab=resumen"
+  ],
+  "salidas": []
+}

@@ -14,8 +14,10 @@ Asegurate de tener abierto **Docker Desktop** y trabajá desde `/Users/gaspar/qu
    ./scripts/dev-local.sh
    ```
    - Levanta Supabase Auth/Storage/REST (`54521`), PostgreSQL + PostGIS (`54522`), Studio (`54523`) y Next.js (`http://localhost:3000`).
-   - Aplica migraciones y `supabase/seed.sql` con dos usuarios locales:
+   - Aplica migraciones y `supabase/seed.sql` con cuatro usuarios locales (uno por rol):
      - **Administrador piloto:** `piloto@vial.local` / `Piloto2026!`
+     - **Ingeniero (`validator`):** `ingeniero@vial.local` / `Ingeniero2026!`
+     - **Operador (`operator`):** `operador@vial.local` / `Operador2026!`
      - **Lector del comitente (`client_reader`):** `comitente@vial.local` / `Comitente2026!`
 
 2. **Terminal 2 — Worker de procesamiento en Docker (CPU local):**
@@ -43,6 +45,45 @@ Asegurate de tener abierto **Docker Desktop** y trabajá desde `/Users/gaspar/qu
    uv run python ../scripts/e2e-etapa2.py
    uv run python ../scripts/e2e-real-milestones.py
    ```
+
+---
+
+## 1.1 Pruebas E2E de la interfaz (Playwright, `web/e2e`)
+
+Recorren la app como un usuario, en escritorio (1440×900) y en celular (390×844), y miden el esfuerzo de cada recorrido.
+
+| Recorrido | Qué hace | Qué verifica además de la pantalla |
+|---|---|---|
+| a) Operador | Inicio → asistente: ruta, video + GPX (subida real por TUS), 1 mojón frenando el video, Procesar → «Procesando» | el mojón quedó guardado en la base |
+| b) Ingeniero | Inicio → Revisar: 6 de confianza alta con la grilla (un clic), 4 uno por uno (3 ✓ y 1 ✗) → Informes → borrador | 9 confirmados y 1 descartado en la base; el contador del menú coincide con la bandeja |
+| c) Ingeniero | Relevamientos → relevamiento → Archivos → «Descargar Video con kilometraje» | se descarga el archivo (no se abre en la pestaña) y es idéntico al original |
+
+**Requisitos:** Supabase local levantado (`supabase start` en la raíz) y nada más. El worker no hace falta: el análisis de b) y c) lo arma el test en la base. Playwright levanta su propio Next en el puerto **3210**, así que no choca con `pnpm dev` en el 3000.
+
+```zsh
+cd /Users/gaspar/quintana-ingenieria/web
+pnpm exec playwright install chromium   # solo la primera vez
+pnpm e2e                                 # los 3 recorridos en escritorio y celular (~1 min)
+pnpm e2e:capturas                        # capturas en docs/ux/capturas/<ancho>x<alto>/ (~3 min)
+```
+
+**Datos que usa:** los usuarios del seed (el test vuelve a ejecutar `supabase/seed.sql`, que es idempotente), la ruta `E2E-RN9` con eje y dos mojones, y por cada recorrido b) y c) un relevamiento nuevo analizado por el modelo de prueba `rfdetr-e2e` con 10 deterioros, sus fotogramas y un video con kilometraje (archivos chicos en `web/e2e/fixtures/`, 45 KB). Al empezar, saca de la bandeja los escenarios E2E anteriores y borra sus validaciones, para que las bandejas Alta/Media/Baja partan de los valores por defecto. Si en tu base local hay análisis reales en revisión, los conteos de b) no coinciden: corré con la base recién reseteada.
+
+**Medición:** cada recorrido guarda `clics` (botones, enlaces, pestañas, opciones, archivos elegidos y frenar el video), `campos` (textos escritos) y `pantallas` (direcciones distintas de la app, en orden) en `$TMPDIR/vial-e2e-mediciones/` (o en `E2E_MEDICIONES_DIR`). Los resultados y artefactos van fuera de `web/` a propósito: si Next en modo desarrollo ve archivos nuevos en `web/`, recompila en medio del recorrido.
+
+### Medir una versión anterior
+
+Las mediciones «antes» de [UX_REDISENO.md](UX_REDISENO.md) §9 se hicieron con `web/e2e/antes/` contra la versión vieja, con su propio esquema de base. Para repetirlas (borra los datos locales):
+
+```zsh
+cd /Users/gaspar/quintana-ingenieria
+git worktree add /tmp/qi-antes origin/main            # o 2776e2e para pre-rediseno
+cp web/.env.local /tmp/qi-antes/web/ && (cd /tmp/qi-antes/web && pnpm install)
+(cd /tmp/qi-antes && supabase db reset)               # esquema de esa versión
+(cd /tmp/qi-antes/web && pnpm exec next dev --port 3211) &
+cd web && E2E_VERSION=origin-main E2E_BASE_URL=http://localhost:3211 pnpm e2e   # o pre-rediseno
+# al terminar: cortar el servidor, `git worktree remove /tmp/qi-antes` y `supabase db reset` en la raíz
+```
 
 ---
 

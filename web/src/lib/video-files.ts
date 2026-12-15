@@ -206,3 +206,13 @@ export function readBrowserVideoMetadata(
     video.src = objectUrl;
   });
 }
+
+/**
+ * Nombre con el que se descarga el «Video con kilometraje». Se pasa a createSignedUrl como
+ * `download` para que el Storage responda como adjunto: el atributo `download` de un enlace
+ * no funciona con URLs de otro dominio y el navegador abría el video en la misma pestaña.
+ */
+export function labeledVideoDownloadName(createdAt?: string | null): string {
+  const day = createdAt && /^\d{4}-\d{2}-\d{2}/.test(createdAt) ? `-${createdAt.slice(0, 10)}` : "";
+  return `video-con-kilometraje${day}.mp4`;
+}
